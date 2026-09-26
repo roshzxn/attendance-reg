@@ -20,6 +20,7 @@ import { Badge } from '../common/Badge';
 import { Card, CardContent } from '../common/Card';
 import { ConfirmDayChangeModal } from './ConfirmDayChangeModal';
 import { cn } from '../../lib/utils';
+import { useToast } from '../../context/ToastContext';
 
 interface DayCycleSetupCardProps {
   date: string;
@@ -45,6 +46,7 @@ export const DayCycleSetupCard: React.FC<DayCycleSetupCardProps> = ({
   onMarkHoliday,
   loading,
 }) => {
+  const toast = useToast();
   const [isChanging, setIsChanging] = useState(false);
   const [showHolidayInput, setShowHolidayInput] = useState(false);
   const [holidayReason, setHolidayReason] = useState('College Holiday');
@@ -59,7 +61,7 @@ export const DayCycleSetupCard: React.FC<DayCycleSetupCardProps> = ({
   const isHoliday = entry?.is_holiday === true;
   const currentDayNumber = entry?.day_number;
 
-  const handleDayClick = (dayNum: DayNumber) => {
+  const handleDayClick = async (dayNum: DayNumber) => {
     if (isAssigned) {
       // Prompt confirmation before changing existing assignment
       setPendingAction({
@@ -68,11 +70,16 @@ export const DayCycleSetupCard: React.FC<DayCycleSetupCardProps> = ({
       });
     } else {
       // Direct assign for new date
-      onAssignDay(dayNum);
+      try {
+        await onAssignDay(dayNum);
+        toast.success(`Day Order ${dayNum} assigned to ${formatDate(date)}`, 'Day Cycle Updated');
+      } catch (err) {
+        toast.error(String(err), 'Failed to assign Day Order');
+      }
     }
   };
 
-  const handleHolidaySubmit = (e: React.FormEvent) => {
+  const handleHolidaySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isAssigned) {
       setPendingAction({
@@ -80,8 +87,13 @@ export const DayCycleSetupCard: React.FC<DayCycleSetupCardProps> = ({
         reason: holidayReason,
       });
     } else {
-      onMarkHoliday(holidayReason);
-      setShowHolidayInput(false);
+      try {
+        await onMarkHoliday(holidayReason);
+        setShowHolidayInput(false);
+        toast.success(`Marked as Holiday (${holidayReason})`, 'Day Cycle Updated');
+      } catch (err) {
+        toast.error(String(err), 'Failed to mark Holiday');
+      }
     }
   };
 
@@ -91,12 +103,16 @@ export const DayCycleSetupCard: React.FC<DayCycleSetupCardProps> = ({
     try {
       if (pendingAction.type === 'working' && pendingAction.dayNumber) {
         await onAssignDay(pendingAction.dayNumber);
+        toast.success(`Changed to Day Order ${pendingAction.dayNumber}`, 'Day Cycle Updated');
       } else if (pendingAction.type === 'holiday' && pendingAction.reason) {
         await onMarkHoliday(pendingAction.reason);
+        toast.success(`Marked as Holiday (${pendingAction.reason})`, 'Day Cycle Updated');
       }
       setPendingAction(null);
       setIsChanging(false);
       setShowHolidayInput(false);
+    } catch (err) {
+      toast.error(String(err), 'Failed to update Day Order');
     } finally {
       setIsSaving(false);
     }

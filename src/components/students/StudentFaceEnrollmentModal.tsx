@@ -104,7 +104,7 @@ export const StudentFaceEnrollmentModal: React.FC<StudentFaceEnrollmentModalProp
       return;
     }
 
-    const base64 = captureVideoFrameBase64(videoRef.current, 360, 0.9);
+    const base64 = captureVideoFrameBase64(videoRef.current, 640, 0.92);
     if (base64) {
       setCapturedImages((prev) => [...prev, base64]);
     }
@@ -209,28 +209,28 @@ export const StudentFaceEnrollmentModal: React.FC<StudentFaceEnrollmentModalProp
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200">
-      <div className="bg-card border border-border rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col my-8 animate-in zoom-in-95 duration-200">
+    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto animate-in fade-in duration-200">
+      <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden flex flex-col my-8 animate-in zoom-in-95 duration-200">
         {/* Header */}
-        <div className="p-4 px-6 border-b border-border flex items-center justify-between bg-secondary/30">
+        <div className="p-4 px-6 border-b border-slate-200 flex items-center justify-between bg-slate-50">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center font-bold">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center font-bold">
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base font-semibold text-foreground flex items-center gap-2">
+              <h3 className="text-base font-semibold text-slate-900 flex items-center gap-2">
                 Face Enrollment: {student.name}
               </h3>
-              <p className="text-xs text-muted-foreground">
-                Roll No: <span className="font-semibold text-foreground">{student.student_id}</span> •{' '}
-                Class: <span className="font-semibold text-primary">{student.class_id}</span>
+              <p className="text-xs text-slate-500">
+                Roll No: <span className="font-semibold text-slate-900">{student.student_id}</span> •{' '}
+                Class: <span className="font-semibold text-blue-600">{student.class_id}</span>
               </p>
             </div>
           </div>
 
           <button
             onClick={onClose}
-            className="text-muted-foreground hover:text-foreground p-1.5 rounded-lg hover:bg-secondary transition-colors"
+            className="text-slate-400 hover:text-slate-700 p-1.5 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -240,14 +240,14 @@ export const StudentFaceEnrollmentModal: React.FC<StudentFaceEnrollmentModalProp
         <div className="p-6 space-y-5 flex-1">
           {/* Messages */}
           {errorMessage && (
-            <div className="p-3 rounded-xl bg-destructive/10 text-destructive text-xs font-medium flex items-center gap-2">
+            <div className="p-3 rounded-xl bg-rose-50 text-rose-700 text-xs font-medium flex items-center gap-2 border border-rose-200">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{errorMessage}</span>
             </div>
           )}
 
           {successMessage && (
-            <div className="p-3 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-medium flex items-center gap-2">
+            <div className="p-3 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-medium flex items-center gap-2 border border-emerald-200">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{successMessage}</span>
             </div>
@@ -270,12 +270,12 @@ export const StudentFaceEnrollmentModal: React.FC<StudentFaceEnrollmentModalProp
               {isCameraActive && (
                 <div className="absolute inset-0 pointer-events-none flex items-center justify-center p-4">
                   {/* Face outline oval */}
-                  <div className="w-40 h-48 border-2 border-dashed border-primary/70 rounded-[45%] flex items-center justify-center" />
+                  <div className="w-40 h-48 border-2 border-dashed border-blue-400/80 rounded-[45%] flex items-center justify-center" />
                 </div>
               )}
 
               {!isCameraActive && (
-                <div className="text-center p-4 text-muted-foreground">
+                <div className="text-center p-4 text-slate-400">
                   <CameraOff className="w-8 h-8 mx-auto mb-2 opacity-50" />
                   <p className="text-xs">{cameraError || 'Camera is paused'}</p>
                 </div>
@@ -287,7 +287,7 @@ export const StudentFaceEnrollmentModal: React.FC<StudentFaceEnrollmentModalProp
                   variant="secondary"
                   size="sm"
                   onClick={() => fileInputRef.current?.click()}
-                  className="bg-background/80 backdrop-blur-md text-xs flex items-center gap-1.5 rounded-full"
+                  className="bg-white/80 backdrop-blur-md text-xs flex items-center gap-1.5 rounded-full shadow-xs"
                 >
                   <Upload className="w-3.5 h-3.5" />
                   Upload Photo
@@ -306,7 +306,7 @@ export const StudentFaceEnrollmentModal: React.FC<StudentFaceEnrollmentModalProp
                   size="sm"
                   onClick={handleSnapPhoto}
                   disabled={!isCameraActive || capturedImages.length >= 5}
-                  className="rounded-full shadow-md text-xs flex items-center gap-1.5 bg-primary font-semibold"
+                  className="rounded-full shadow-md text-xs flex items-center gap-1.5 font-semibold"
                 >
                   <Camera className="w-3.5 h-3.5" />
                   Capture ({capturedImages.length}/5)
@@ -314,7 +314,7 @@ export const StudentFaceEnrollmentModal: React.FC<StudentFaceEnrollmentModalProp
               </div>
             </div>
 
-            <p className="text-[11px] text-muted-foreground text-center">
+            <p className="text-[11px] text-slate-500 text-center">
               💡 Tip: Capture 2 to 3 photos with slightly different angles (frontal, smile, slight side) for optimal accuracy.
             </p>
           </div>
@@ -322,11 +322,11 @@ export const StudentFaceEnrollmentModal: React.FC<StudentFaceEnrollmentModalProp
           {/* Enrolled Photos Preview Gallery */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <label className="text-xs font-semibold text-foreground flex items-center gap-1.5">
+              <label className="text-xs font-semibold text-slate-900 flex items-center gap-1.5">
                 Enrolled Face Samples ({capturedImages.length}/5)
               </label>
               {existingEnrollment && (
-                <Badge variant="default" size="sm" className="bg-emerald-500/10 text-emerald-600 border-emerald-500/20">
+                <Badge variant="default" size="sm" className="bg-emerald-50 text-emerald-700 border-emerald-300">
                   <ShieldCheck className="w-3 h-3 mr-1" />
                   Currently Enrolled
                 </Badge>
@@ -337,7 +337,7 @@ export const StudentFaceEnrollmentModal: React.FC<StudentFaceEnrollmentModalProp
               {capturedImages.map((imgBase64, index) => (
                 <div
                   key={index}
-                  className="group relative aspect-square rounded-xl overflow-hidden border-2 border-border bg-secondary shadow-sm"
+                  className="group relative aspect-square rounded-xl overflow-hidden border border-slate-200 bg-slate-50 shadow-xs"
                 >
                   <img
                     src={imgBase64}
@@ -346,7 +346,7 @@ export const StudentFaceEnrollmentModal: React.FC<StudentFaceEnrollmentModalProp
                   />
                   <button
                     onClick={() => handleRemovePhoto(index)}
-                    className="absolute top-1 right-1 p-1 rounded-full bg-destructive text-destructive-foreground opacity-0 group-hover:opacity-100 transition-opacity shadow-md"
+                    className="absolute top-1 right-1 p-1 rounded-full bg-rose-600 text-white opacity-0 group-hover:opacity-100 transition-opacity shadow-md cursor-pointer"
                     title="Remove Photo"
                   >
                     <Trash2 className="w-3 h-3" />
@@ -361,7 +361,7 @@ export const StudentFaceEnrollmentModal: React.FC<StudentFaceEnrollmentModalProp
                 <button
                   key={`empty-${i}`}
                   onClick={() => (isCameraActive ? handleSnapPhoto() : fileInputRef.current?.click())}
-                  className="aspect-square rounded-xl border-2 border-dashed border-border hover:border-primary/50 text-muted-foreground/40 hover:text-primary flex flex-col items-center justify-center gap-1 transition-colors"
+                  className="aspect-square rounded-xl border-2 border-dashed border-slate-300 hover:border-blue-500 text-slate-400 hover:text-blue-600 flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
                   <span className="text-[9px]">Add</span>
@@ -372,14 +372,14 @@ export const StudentFaceEnrollmentModal: React.FC<StudentFaceEnrollmentModalProp
         </div>
 
         {/* Footer Actions */}
-        <div className="p-4 px-6 border-t border-border bg-secondary/20 flex items-center justify-between gap-3">
+        <div className="p-4 px-6 border-t border-slate-200 bg-slate-50/50 flex items-center justify-between gap-3">
           {existingEnrollment ? (
             <Button
               variant="outline"
               size="sm"
               onClick={handleDeleteEnrollment}
               disabled={isSaving}
-              className="text-xs text-destructive hover:bg-destructive/10 hover:border-destructive/30"
+              className="text-xs text-rose-700 hover:bg-rose-50 hover:border-rose-300 border-rose-200"
             >
               <Trash2 className="w-3.5 h-3.5 mr-1" />
               Remove Data

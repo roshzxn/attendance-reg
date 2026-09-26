@@ -22,3 +22,7 @@ Thumbs.db
 
 # Supabase local dev (if used)
 supabase/.temp/
+
+__pycache__/
+*.pyc
+

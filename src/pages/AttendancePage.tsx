@@ -7,7 +7,6 @@ import { getTodayDateString, formatDate, formatTimeRange12h } from '../lib/utils
 import { PERIOD_TIMINGS, getSubjectForSlot, DAY_ORDERS } from '../data/timetable';
 import { DayNumber, PeriodNumber } from '../types';
 import {
-  Calendar,
   Clock,
   Palmtree,
   Coffee,
@@ -22,6 +21,7 @@ import {
 } from 'lucide-react';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
+import { FloatingDayOrderBar } from '../components/daycycle/FloatingDayOrderBar';
 import { DayCycleSetupCard } from '../components/daycycle/DayCycleSetupCard';
 import { AttendanceMarkingGrid } from '../components/attendance/AttendanceMarkingGrid';
 import { FaceRecognitionScanner } from '../components/attendance/FaceRecognitionScanner';
@@ -170,70 +170,54 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({ initialView }) =
         badge="Daily Flow"
       />
 
-      {/* ── Top Bar: Date Picker & Quick Actions ── */}
-      <Card className="bg-white border-slate-200 shadow-xs">
-        <CardContent className="p-3.5 sm:p-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            {/* Left: Date + Day Order */}
-            <div className="flex items-center gap-2 flex-wrap">
-              <div className="flex items-center gap-2 bg-slate-50 px-3 py-1.5 rounded-xl border border-slate-300 shadow-2xs">
-                <Calendar className="w-4 h-4 text-blue-600" />
-                <input
-                  type="date"
-                  value={selectedDate}
-                  onChange={(e) => setSelectedDate(e.target.value)}
-                  className="text-xs sm:text-sm font-bold text-slate-900 bg-transparent focus:outline-none cursor-pointer font-mono"
-                />
-              </div>
-              <div className="text-xs text-slate-600 font-semibold hidden sm:block">
-                {formatDate(selectedDate)}
-              </div>
-              {activeDayOrderLabel && !isHoliday && (
-                <Badge variant="info" size="sm">{activeDayOrderLabel}</Badge>
-              )}
-            </div>
-
-            {/* Right: Action Buttons */}
-            <div className="flex items-center gap-2 flex-wrap">
-              {isAssigned && !isHoliday && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={() => {
-                    setReportScope('period');
-                    setActiveView('report');
-                  }}
-                  className={cn(
-                    'gap-1.5 font-bold text-xs py-1.5 px-3 rounded-xl transition-all cursor-pointer',
-                    activeView === 'report'
-                      ? 'bg-emerald-700 text-white shadow-xs'
-                      : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs'
-                  )}
-                >
-                  <MessageCircle className="w-3.5 h-3.5 fill-current" />
-                  <span>WhatsApp Report</span>
-                </Button>
-              )}
-              <NavLink
-                to="/backlog-entry"
-                className="gap-1.5 font-bold text-xs py-1.5 px-3 rounded-xl transition-all bg-amber-500 hover:bg-amber-600 text-white shadow-xs flex items-center cursor-pointer"
+      {/* ── Floating Sticky Top Day Order Changer & Date Bar ── */}
+      <FloatingDayOrderBar
+        selectedDate={selectedDate}
+        onDateChange={(newDate) => setSelectedDate(newDate)}
+        classId={selectedClass.id}
+        classNameTitle={selectedClass.name}
+        currentEntry={currentEntry}
+        suggestedDay={suggestedDay}
+        prevWorkingDate={prevWorkingDate}
+        prevWorkingDay={prevWorkingDay}
+        onAssignDay={(day, notes) => assignDay(day, notes)}
+        onMarkHoliday={(reason, notes) => markHoliday(reason, notes)}
+        loading={cycleLoading}
+        quickActions={
+          <div className="flex items-center gap-1.5">
+            {isAssigned && !isHoliday && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setReportScope('period');
+                  setActiveView('report');
+                }}
+                className={cn(
+                  'gap-1.5 font-bold text-xs py-1.5 px-3 rounded-xl transition-all cursor-pointer shadow-2xs',
+                  activeView === 'report'
+                    ? 'bg-emerald-700 text-white'
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                )}
+                title="Open WhatsApp Report Tab"
               >
-                <Zap className="w-3.5 h-3.5 fill-current" />
-                <span>Backlog Wizard</span>
-              </NavLink>
-            </div>
-
-            {/* Class Selector — bottom on mobile, inline on sm+ */}
-            <div className="w-full sm:w-auto order-last sm:order-none flex sm:justify-end">
-              <Badge variant="purple" size="md" className="w-full sm:w-auto justify-center text-center">
-                {selectedClass.id} ({selectedClass.name})
-              </Badge>
-            </div>
+                <MessageCircle className="w-3.5 h-3.5 fill-current" />
+                <span className="hidden sm:inline">WhatsApp</span>
+              </Button>
+            )}
+            <NavLink
+              to="/backlog-entry"
+              className="gap-1.5 font-bold text-xs py-1.5 px-3 rounded-xl transition-all bg-amber-500 hover:bg-amber-600 text-white shadow-2xs flex items-center cursor-pointer"
+              title="Open Rapid Backlog Entry Wizard"
+            >
+              <Zap className="w-3.5 h-3.5 fill-current" />
+              <span className="hidden sm:inline">Backlog</span>
+            </NavLink>
           </div>
-        </CardContent>
-      </Card>
+        }
+      />
 
-      {/* ── Top Level View Switcher Tabs (Placed prominently at the top!) ── */}
+      {/* ── Top Level View Switcher Tabs ── */}
       <div className="bg-white p-1.5 rounded-2xl border border-slate-200 shadow-2xs flex items-center justify-between gap-2 overflow-x-auto">
         <div className="flex items-center gap-1 sm:gap-1.5 flex-nowrap">
           {/* Tab 1: Period Marking */}
@@ -269,7 +253,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({ initialView }) =
             </span>
           </button>
 
-          {/* Tab 3: WhatsApp & Day Report (Dedicated Tab!) */}
+          {/* Tab 3: WhatsApp & Day Report */}
           <button
             type="button"
             onClick={() => {
@@ -287,7 +271,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({ initialView }) =
             <span>WhatsApp & Day Report</span>
           </button>
 
-          {/* Tab 3: Student Summary Table */}
+          {/* Tab 4: Student Summary Table */}
           <button
             type="button"
             onClick={() => setActiveView('summary')}
@@ -308,20 +292,43 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({ initialView }) =
         </span>
       </div>
 
-      {/* ── CASE 1: Holiday Banner ── */}
+      {/* ── CASE 1: Holiday Banner with Quick Working Day Order Switcher ── */}
       {isAssigned && isHoliday && (
-        <Card className="border-rose-200 bg-rose-50/60">
-          <CardContent className="p-8 text-center max-w-md mx-auto space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center mx-auto shadow-inner">
-              <Palmtree className="w-6 h-6" />
+        <Card className="border-rose-200 bg-rose-50/60 rounded-3xl">
+          <CardContent className="p-6 sm:p-8 text-center max-w-lg mx-auto space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-rose-100 text-rose-700 flex items-center justify-center mx-auto shadow-inner">
+              <Palmtree className="w-7 h-7" />
             </div>
-            <h3 className="text-base font-bold text-rose-950">
-              Holiday — Attendance cannot be marked.
-            </h3>
-            <p className="text-xs text-rose-800 leading-relaxed">
-              Reason: <strong>{currentEntry.holiday_reason || 'Holiday'}</strong> on {formatDate(selectedDate)}.
-              Attendance periods are not scheduled on holidays.
-            </p>
+            <div>
+              <h3 className="text-base sm:text-lg font-black text-rose-950">
+                Holiday — Attendance is not scheduled
+              </h3>
+              <p className="text-xs text-rose-800 leading-relaxed mt-1">
+                Reason: <strong>{currentEntry.holiday_reason || 'Holiday'}</strong> on {formatDate(selectedDate)}.
+                Day Order cycle rotation is paused.
+              </p>
+            </div>
+
+            {/* Quick Switch to Working Day Order */}
+            <div className="pt-3 border-t border-rose-200/80 space-y-2">
+              <span className="text-xs font-bold text-rose-900 block">
+                Want to mark attendance? Switch to a working Day Order:
+              </span>
+              <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                {([1, 2, 3, 4, 5, 6] as DayNumber[]).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    disabled={cycleLoading}
+                    onClick={() => assignDay(d)}
+                    className="px-3 py-1.5 rounded-xl font-black text-xs bg-white text-rose-800 border border-rose-300 hover:bg-rose-100 hover:border-rose-400 active:scale-95 transition-all cursor-pointer shadow-2xs"
+                    title={`Switch this date to Day Order ${d}`}
+                  >
+                    DO {d}
+                  </button>
+                ))}
+              </div>
+            </div>
           </CardContent>
         </Card>
       )}
@@ -350,19 +357,6 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({ initialView }) =
              ════════════════════════════════════════════════════════════════════ */}
           {activeView === 'marking' && (
             <div className="space-y-5">
-              {/* Day Cycle Setup Card (Collapsible or configurable) */}
-              <DayCycleSetupCard
-                date={selectedDate}
-                classId={selectedClass.id}
-                classNameTitle={selectedClass.name}
-                entry={currentEntry}
-                suggestedDay={suggestedDay}
-                prevWorkingDate={prevWorkingDate}
-                prevWorkingDay={prevWorkingDay}
-                onAssignDay={(day, notes) => assignDay(day, notes)}
-                onMarkHoliday={(reason, notes) => markHoliday(reason, notes)}
-                loading={cycleLoading}
-              />
 
               {/* Multi-Period Selector Toolbar */}
               <div>

@@ -458,8 +458,8 @@ export const RapidDayEntryWizard: React.FC<RapidDayEntryWizardProps> = ({
             </div>
           )}
 
-          {/* Active Date Navigation & Day Order Switcher */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          {/* Active Date Navigation & Day Order Switcher (Sticky on scroll) */}
+          <div className="sticky top-16 z-20 -mx-4 sm:-mx-6 -mb-4 p-4 sm:p-5 bg-white/95 backdrop-blur-md border-t border-slate-200/90 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-4 rounded-b-3xl">
             
             {/* Left: Date Selector with Previous/Next Arrows */}
             <div className="flex items-center gap-2 sm:gap-3 flex-wrap">

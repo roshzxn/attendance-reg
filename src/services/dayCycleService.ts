@@ -225,13 +225,19 @@ export async function setWorkingDayOrder(
   }));
 
   if (isSupabaseConfigured()) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const sb = supabase as any;
-    const { error } = await sb
-      .from('day_cycle_log')
-      .upsert(payloads, { onConflict: 'date,class_id' });
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const sb = supabase as any;
+      const { error } = await sb
+        .from('day_cycle_log')
+        .upsert(payloads, { onConflict: 'date,class_id' });
 
-    if (error) throw new Error(error.message);
+      if (error) {
+        console.warn('Supabase setWorkingDayOrder error, using local fallback:', error.message);
+      }
+    } catch (sbErr) {
+      console.warn('Failed to reach Supabase in setWorkingDayOrder, saved locally:', sbErr);
+    }
   }
 
   // Update local storage for all batch classes
@@ -266,13 +272,19 @@ export async function markHolidayForDate(
   }));
 
   if (isSupabaseConfigured()) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const sb = supabase as any;
-    const { error } = await sb
-      .from('day_cycle_log')
-      .upsert(payloads, { onConflict: 'date,class_id' });
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const sb = supabase as any;
+      const { error } = await sb
+        .from('day_cycle_log')
+        .upsert(payloads, { onConflict: 'date,class_id' });
 
-    if (error) throw new Error(error.message);
+      if (error) {
+        console.warn('Supabase markHolidayForDate error, using local fallback:', error.message);
+      }
+    } catch (sbErr) {
+      console.warn('Failed to reach Supabase in markHolidayForDate, saved locally:', sbErr);
+    }
   }
 
   // Update local storage for all batch classes
@@ -291,14 +303,20 @@ export async function markHolidayForDate(
  */
 export async function removeDayCycleEntry(_classId: ClassId, date: string): Promise<void> {
   if (isSupabaseConfigured()) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await (supabase as any)
-      .from('day_cycle_log')
-      .delete()
-      .in('class_id', BATCH_CLASSES)
-      .eq('date', date);
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { error } = await (supabase as any)
+        .from('day_cycle_log')
+        .delete()
+        .in('class_id', BATCH_CLASSES)
+        .eq('date', date);
 
-    if (error) throw new Error(error.message);
+      if (error) {
+        console.warn('Supabase removeDayCycleEntry error, removing locally:', error.message);
+      }
+    } catch (sbErr) {
+      console.warn('Failed to reach Supabase in removeDayCycleEntry, removing locally:', sbErr);
+    }
   }
 
   for (const c of BATCH_CLASSES) {

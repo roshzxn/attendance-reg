@@ -32,6 +32,8 @@ import {
   recognizeStudentsFromVideo,
   playRecognitionChime,
   checkMlServerHealth,
+  syncAllEnrolledFacesWithServer,
+  getMlServerUrl,
   CameraDeviceInfo,
   MLServerHealth,
 } from '../../services/faceRecognitionService';
@@ -87,13 +89,16 @@ export const FaceRecognitionScanner: React.FC<FaceRecognitionScannerProps> = ({
 
   // Student Enrollment Modal State
   const [enrollingStudent, setEnrollingStudent] = useState<Student | null>(null);
+  const [serverEnrolledIds, setServerEnrolledIds] = useState<Set<string>>(new Set());
 
   // Active students lookup
   const activeStudents = useMemo(() => students.filter((s) => s.active !== false), [students]);
-  const enrolledStudentIds = useMemo(
-    () => new Set(enrolledFaces.map((f) => f.student_id)),
-    [enrolledFaces]
-  );
+  const enrolledStudentIds = useMemo(() => {
+    const combined = new Set<string>();
+    enrolledFaces.forEach((f) => combined.add(f.student_id));
+    serverEnrolledIds.forEach((id) => combined.add(id));
+    return combined;
+  }, [enrolledFaces, serverEnrolledIds]);
 
   // Total stats
   const recognizedCount = recognizedMap.size;
@@ -111,6 +116,9 @@ export const FaceRecognitionScanner: React.FC<FaceRecognitionScannerProps> = ({
     try {
       const faces = await getAllEnrolledFaces(classId);
       setEnrolledFaces(faces);
+      if (faces.length > 0) {
+        syncAllEnrolledFacesWithServer(faces).catch(() => {});
+      }
     } catch (e) {
       console.warn('Failed to load enrolled faces:', e);
     }
@@ -122,6 +130,22 @@ export const FaceRecognitionScanner: React.FC<FaceRecognitionScannerProps> = ({
       setMlHealth(health);
       if (health.available) {
         setActiveEngine('ml_server');
+        // Fetch students trained on the ML server
+        try {
+          const res = await fetch(`${getMlServerUrl()}/ml/faces`);
+          if (res.ok) {
+            const data = await res.json();
+            const trained = new Set<string>();
+            for (const [id, info] of Object.entries(data as Record<string, { has_embeddings: boolean }>)) {
+              if (info.has_embeddings) {
+                trained.add(id);
+              }
+            }
+            setServerEnrolledIds(trained);
+          }
+        } catch {
+          // ignore
+        }
       } else {
         setActiveEngine('client_offline');
       }

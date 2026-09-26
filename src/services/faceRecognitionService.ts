@@ -397,6 +397,55 @@ export async function predictFacesViaServer(
   return matches;
 }
 
+/**
+ * Register student face with the ML Server
+ */
+export async function registerFaceWithMlServer(
+  studentId: string,
+  studentName: string,
+  imageBase64: string,
+  baseUrl = getMlServerUrl()
+): Promise<{ success: boolean; error?: string }> {
+  try {
+    const res = await fetch(`${baseUrl}/ml/register`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        student_id: studentId,
+        student_name: studentName,
+        image_base64: imageBase64,
+      }),
+    });
+    if (res.ok) {
+      return { success: true };
+    }
+    const data = await res.json().catch(() => ({}));
+    return { success: false, error: data.error || `Status ${res.status}` };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    return { success: false, error: msg };
+  }
+}
+
+/**
+ * Sync all enrolled student faces to the ML Server
+ */
+export async function syncAllEnrolledFacesWithServer(
+  enrolledFaces: StudentFaceEnrollment[],
+  baseUrl = getMlServerUrl()
+): Promise<number> {
+  let count = 0;
+  for (const student of enrolledFaces) {
+    for (const img of student.face_images) {
+      const res = await registerFaceWithMlServer(student.student_id, student.student_name, img, baseUrl);
+      if (res.success) count++;
+    }
+  }
+  return count;
+}
+
 // --------------------------------------------------------------------------
 // 5. Enrollment Management (Supabase & LocalStorage)
 // --------------------------------------------------------------------------
@@ -493,6 +542,15 @@ export async function saveStudentFaceEnrollment(
       }
     }
 
+    // Register with ML Server if available
+    try {
+      for (const img of enrollment.face_images) {
+        await registerFaceWithMlServer(enrollment.student_id, enrollment.student_name, img);
+      }
+    } catch (mlErr) {
+      console.warn('ML server face registration failed (offline mode):', mlErr);
+    }
+
     return { success: true };
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
@@ -516,6 +574,15 @@ export async function deleteStudentFaceEnrollment(studentId: string): Promise<vo
     } catch {
       // ignore
     }
+  }
+
+  // Delete from ML Server if available
+  try {
+    await fetch(`${getMlServerUrl()}/ml/user/${encodeURIComponent(studentId)}`, {
+      method: 'DELETE',
+    });
+  } catch {
+    // ignore
   }
 }
 
@@ -578,12 +645,19 @@ export async function recognizeStudentsFromVideo(
           capturedPreview: preview,
         };
       }
+      // ML Server responded successfully with no matching faces
+      // Do NOT fall back to client matcher, which would erroneously match random faces
+      return {
+        matches: [],
+        engineUsed: 'ml_server',
+        capturedPreview: preview,
+      };
     } catch (err) {
-      console.log('ML Server recognition unavailable or returned no match, using client matcher:', err);
+      console.log('ML Server recognition unreachable, using client offline matcher:', err);
     }
   }
 
-  // 2. Client-side feature matcher fallback
+  // 2. Client-side feature matcher fallback (Used ONLY when ML server is completely unreachable)
   if (enrolledFaces.length === 0) {
     return { matches: [], engineUsed: 'client_offline', capturedPreview: preview };
   }
@@ -593,33 +667,48 @@ export async function recognizeStudentsFromVideo(
     return { matches: [], engineUsed: 'client_offline', capturedPreview: preview };
   }
 
-  const matches: FaceRecognitionMatch[] = [];
-  const minCosine = threshold / 100;
+  // Match at most the single highest-similarity student
+  let bestEnrolled: StudentFaceEnrollment | null = null;
+  let bestSimilarity = 0;
+  let secondSimilarity = 0;
 
   for (const enrolled of enrolledFaces) {
     if (!enrolled.descriptors || enrolled.descriptors.length === 0) continue;
 
-    let bestSimilarity = 0;
+    let studentBest = 0;
     for (const desc of enrolled.descriptors) {
       const sim = calculateCosineSimilarity(frameDesc, desc);
-      if (sim > bestSimilarity) {
-        bestSimilarity = sim;
+      if (sim > studentBest) {
+        studentBest = sim;
       }
     }
 
-    if (bestSimilarity >= minCosine) {
-      matches.push({
-        student_id: enrolled.student_id,
-        student_name: enrolled.student_name,
-        confidence: Math.round(bestSimilarity * 100),
-        matched_at: new Date().toISOString(),
-        image_preview: preview,
-      });
+    if (studentBest > bestSimilarity) {
+      secondSimilarity = bestSimilarity;
+      bestSimilarity = studentBest;
+      bestEnrolled = enrolled;
+    } else if (studentBest > secondSimilarity) {
+      secondSimilarity = studentBest;
     }
   }
 
-  // Sort by highest confidence
-  matches.sort((a, b) => b.confidence - a.confidence);
+  const matches: FaceRecognitionMatch[] = [];
+  // Require very high threshold (>= 0.88) AND distinction from the 2nd best match (>= 0.03 margin)
+  // to avoid false positives on background room lighting
+  const minCosine = Math.max(0.88, threshold / 100);
+  if (
+    bestEnrolled &&
+    bestSimilarity >= minCosine &&
+    bestSimilarity - secondSimilarity >= 0.03
+  ) {
+    matches.push({
+      student_id: bestEnrolled.student_id,
+      student_name: bestEnrolled.student_name,
+      confidence: Math.round(bestSimilarity * 100),
+      matched_at: new Date().toISOString(),
+      image_preview: preview,
+    });
+  }
 
   return {
     matches,
