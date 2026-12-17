@@ -11,7 +11,6 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { ClassId } from '../types';
 import { MASTER_STUDENTS } from '../data/students';
-import { DEFAULT_ADMIN_PASSWORDS } from './authService';
 import { fetchStudents } from './studentService';
 
 export interface SystemDiagnostics {
@@ -22,7 +21,6 @@ export interface SystemDiagnostics {
   totalAttendanceRecords: number;
   totalDayCycleEntries: number;
   totalHolidays: number;
-  customPasswordsCount: number;
   lastBackupDate?: string;
   storageSizeBytes: number;
 }
@@ -35,45 +33,47 @@ export interface BackupPayload {
   students: any[];
   attendance: any[];
   dayCycleLogs: Record<string, any[]>;
-  customPasswords: Record<string, string>;
 }
 
 /**
- * Verify Admin Password against Supabase Auth or configured Admin passwords
+ * Verify Admin Password via Supabase Auth for the currently signed-in admin email.
  */
-export async function verifyAdminPassword(password: string): Promise<boolean> {
+export async function verifyAdminPassword(
+  password: string,
+  adminEmail?: string
+): Promise<boolean> {
   const cleanPass = password.trim();
-  if (!cleanPass) return false;
+  if (!cleanPass || !isSupabaseConfigured()) return false;
 
-  // 1. Check Supabase Auth if connected
-  if (isSupabaseConfigured()) {
-    try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: 'admin@spiher.ac.in',
-        password: cleanPass,
-      });
-      if (!error && data.user) {
-        return true;
-      }
-    } catch {
-      // fallback below
-    }
-  }
-
-  // 2. Check Custom stored passwords
   try {
-    const raw = localStorage.getItem('smart_cr_custom_passwords');
-    if (raw) {
-      const map = JSON.parse(raw);
-      const customAdmin = map['admin@spiher.ac.in'] || map['admin'];
-      if (customAdmin && customAdmin === cleanPass) return true;
+    let targetEmail = adminEmail?.trim().toLowerCase();
+    if (!targetEmail) {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      targetEmail = session?.user?.email?.toLowerCase();
     }
-  } catch {
-    // ignore
-  }
 
-  // 3. Check Default Admin Passwords
-  return DEFAULT_ADMIN_PASSWORDS.includes(cleanPass);
+    if (!targetEmail) return false;
+
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: targetEmail,
+      password: cleanPass,
+    });
+
+    if (error || !data.user) return false;
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: roleRow } = await (supabase as any)
+      .from('user_roles')
+      .select('role')
+      .eq('user_id', data.user.id)
+      .maybeSingle();
+
+    return roleRow?.role === 'admin';
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -85,7 +85,6 @@ export async function getSystemDiagnostics(): Promise<SystemDiagnostics> {
   let totalAttendanceRecords = 0;
   let totalDayCycleEntries = 0;
   let totalHolidays = 0;
-  let customPasswordsCount = 0;
 
   // Students
   try {
@@ -125,17 +124,6 @@ export async function getSystemDiagnostics(): Promise<SystemDiagnostics> {
     }
   }
 
-  // Custom Passwords
-  try {
-    const raw = localStorage.getItem('smart_cr_custom_passwords');
-    if (raw) {
-      const map = JSON.parse(raw);
-      customPasswordsCount = Object.keys(map).length;
-    }
-  } catch {
-    customPasswordsCount = 0;
-  }
-
   // Estimate local storage usage
   let totalBytes = 0;
   for (let i = 0; i < localStorage.length; i++) {
@@ -154,7 +142,6 @@ export async function getSystemDiagnostics(): Promise<SystemDiagnostics> {
     totalAttendanceRecords,
     totalDayCycleEntries,
     totalHolidays,
-    customPasswordsCount,
     storageSizeBytes: totalBytes,
   };
 }
@@ -329,31 +316,6 @@ export async function reactivateAllStudents(classId?: ClassId): Promise<number> 
 }
 
 /**
- * Reset All Student Passwords back to default (spiher@123)
- */
-export async function resetAllStudentPasswords(): Promise<number> {
-  let resetCount = 0;
-  try {
-    const raw = localStorage.getItem('smart_cr_custom_passwords');
-    if (raw) {
-      const map = JSON.parse(raw);
-      const newMap: Record<string, string> = {};
-      for (const [key, val] of Object.entries(map)) {
-        if (key.includes('admin') || key.includes('cr')) {
-          newMap[key] = val as string;
-        } else {
-          resetCount++;
-        }
-      }
-      localStorage.setItem('smart_cr_custom_passwords', JSON.stringify(newMap));
-    }
-  } catch {
-    // ignore
-  }
-  return resetCount;
-}
-
-/**
  * Export Complete Full Database JSON Backup
  */
 export async function exportFullDatabaseBackup(): Promise<string> {
@@ -361,7 +323,6 @@ export async function exportFullDatabaseBackup(): Promise<string> {
   const attendanceRaw = localStorage.getItem('smart_cr_attendance_records');
   const cseCycleRaw = localStorage.getItem('smart_cr_day_cycle_CSE-25');
   const aidsCycleRaw = localStorage.getItem('smart_cr_day_cycle_AIDS-25');
-  const passwordsRaw = localStorage.getItem('smart_cr_custom_passwords');
 
   const payload: BackupPayload = {
     version: '2.0.0',
@@ -374,7 +335,6 @@ export async function exportFullDatabaseBackup(): Promise<string> {
       'CSE-25': cseCycleRaw ? JSON.parse(cseCycleRaw) : [],
       'AIDS-25': aidsCycleRaw ? JSON.parse(aidsCycleRaw) : [],
     },
-    customPasswords: passwordsRaw ? JSON.parse(passwordsRaw) : {},
   };
 
   return JSON.stringify(payload, null, 2);
@@ -405,11 +365,6 @@ export async function importFullDatabaseBackup(jsonString: string): Promise<{ su
     }
   }
 
-  // Restore passwords
-  if (data.customPasswords) {
-    localStorage.setItem('smart_cr_custom_passwords', JSON.stringify(data.customPasswords));
-  }
-
   return {
     success: true,
     stats: {
@@ -422,7 +377,7 @@ export async function importFullDatabaseBackup(jsonString: string): Promise<{ su
 }
 
 /**
- * Full Factory Reset — Completely resets attendance, calendar, passwords & restores master roster
+ * Full Factory Reset — Completely resets attendance, calendar & restores master roster
  */
 export async function executeFullFactoryReset(): Promise<{ success: boolean; message: string }> {
   // Clear attendance
@@ -431,9 +386,6 @@ export async function executeFullFactoryReset(): Promise<{ success: boolean; mes
   // Clear day cycles
   localStorage.removeItem('smart_cr_day_cycle_CSE-25');
   localStorage.removeItem('smart_cr_day_cycle_AIDS-25');
-
-  // Clear custom passwords
-  localStorage.removeItem('smart_cr_custom_passwords');
 
   // Restore master roster
   await restoreMasterRoster();

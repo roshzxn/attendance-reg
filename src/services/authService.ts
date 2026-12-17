@@ -1,501 +1,453 @@
 /**
  * Authentication Service
- * Seamlessly integrates Supabase Auth for CR, Admin, and Students with local fallback.
- *   1. Supabase Auth: Attempts supabase.auth.signInWithPassword()
- *   2. Fallback: Verifies local credentials when offline or before Supabase Auth seeding
- *   3. Custom Passwords: Supports updating passwords in Supabase Auth & Local cache
+ * Enforces strict Supabase Auth + public.user_roles verification.
+ * Never falls back to hardcoded passwords, localStorage roles, or user_metadata.
  */
 
+import { User } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { AuthUser, LoginResult } from '../types/auth';
-import { fetchStudents } from './studentService';
-import { MASTER_STUDENTS } from '../data/students';
+import { ClassId, SubjectRecord } from '../types';
+import { AuthUser, LoginResult, UserRole } from '../types/auth';
 import { getFacultyByIdentifier } from '../data/faculty';
 import { fetchAllSubjects } from './subjectService';
 
-const AUTH_STORAGE_KEY = 'smart_cr_auth_user';
-const CUSTOM_PASSWORDS_KEY = 'smart_cr_custom_passwords';
+const LEGACY_AUTH_STORAGE_KEY = 'smart_cr_auth_user';
+const LEGACY_CUSTOM_PASSWORDS_KEY = 'smart_cr_custom_passwords';
 
-// ----------------------------------------------------------------
-// INITIAL PASSWORDS (Configurable by admin)
-// Distinct dedicated passwords for each role:
-//   - Admin: Admin#2026 (or SpiherAdmin@2026)
-//   - CR:    CR#2026 (or SpiherCR@2026)
-//   - Student: spiher@123
-// ----------------------------------------------------------------
-export const DEFAULT_STUDENT_PASSWORD = 'spiher@123';
-export const DEFAULT_CR_PASSWORDS = ['CR#2026', 'cr@spiher2026', 'SpiherCR@2026', 'cr@123'];
-export const DEFAULT_ADMIN_PASSWORDS = ['Admin#2026', 'admin@spiher2026', 'SpiherAdmin@2026', 'admin@123'];
+const VALID_ROLES: ReadonlySet<UserRole> = new Set(['admin', 'cr', 'faculty', 'student']);
 
-/**
- * Get all custom passwords saved by users
- */
-function getCustomPasswords(): Record<string, string> {
-  try {
-    const raw = localStorage.getItem(CUSTOM_PASSWORDS_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch {
-    // ignore
-  }
-  return {};
+interface UserRoleRow {
+  user_id: string;
+  email: string;
+  role: string;
+  class_id: string | null;
+  name: string | null;
+  student_id: string | null;
 }
 
-/**
- * Save a custom password for a specific email or student ID
- */
-export function setCustomPassword(identifier: string, newPass: string): void {
+let activeLoginFlows = 0;
+
+export function isAuthLoginInProgress(): boolean {
+  return activeLoginFlows > 0;
+}
+
+function clearLegacyAuthStorage(): void {
   try {
-    const map = getCustomPasswords();
-    map[identifier.trim().toLowerCase()] = newPass.trim();
-    localStorage.setItem(CUSTOM_PASSWORDS_KEY, JSON.stringify(map));
+    localStorage.removeItem(LEGACY_AUTH_STORAGE_KEY);
+    localStorage.removeItem(LEGACY_CUSTOM_PASSWORDS_KEY);
   } catch {
-    // ignore
+    // ignore storage errors
   }
 }
 
-/**
- * Get current cached user session from localStorage
- */
-export function getStoredUser(): AuthUser | null {
-  try {
-    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
-    if (raw) return JSON.parse(raw) as AuthUser;
-  } catch {
-    // ignore
+async function fetchUserRoleRow(userId: string): Promise<UserRoleRow | null> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { data, error } = await (supabase as any)
+    .from('user_roles')
+    .select('user_id, email, role, class_id, name, student_id')
+    .eq('user_id', userId)
+    .maybeSingle();
+
+  if (error || !data) {
+    return null;
   }
-  return null;
+
+  return data as UserRoleRow;
 }
 
-/**
- * Save user session to localStorage
- */
-export function setStoredUser(user: AuthUser | null): void {
-  try {
-    if (user) {
-      localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(user));
-    } else {
-      localStorage.removeItem(AUTH_STORAGE_KEY);
+async function buildVerifiedAuthUser(
+  authUser: User,
+  roleRow: UserRoleRow,
+  loginIdentifier?: string
+): Promise<{ user: AuthUser | null; error?: string }> {
+  const normalizedRole = String(roleRow.role || '').toLowerCase() as UserRole;
+  if (!VALID_ROLES.has(normalizedRole)) {
+    return { user: null, error: 'Account has an unrecognized role assignment.' };
+  }
+
+  const email = (roleRow.email || authUser.email || '').toLowerCase();
+  const baseClassId = (roleRow.class_id || undefined) as ClassId | undefined;
+
+  if (normalizedRole === 'student') {
+    const studentId = roleRow.student_id || undefined;
+    let studentName = roleRow.name || 'Student';
+    let studentClassId = baseClassId;
+
+    if (studentId) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: studentRow } = await (supabase as any)
+        .from('students')
+        .select('student_id, name, class_id, active')
+        .eq('student_id', studentId)
+        .maybeSingle();
+
+      if (studentRow) {
+        if (studentRow.active === false) {
+          return {
+            user: null,
+            error:
+              'Your student account is currently deactivated. Please contact your Class Representative or Faculty.',
+          };
+        }
+        if (studentRow.name) studentName = studentRow.name;
+        if (studentRow.class_id) studentClassId = studentRow.class_id as ClassId;
+      }
     }
+
+    return {
+      user: {
+        id: authUser.id,
+        email,
+        name: studentName,
+        role: 'student',
+        student_id: studentId,
+        class_id: studentClassId,
+      },
+    };
+  }
+
+  if (normalizedRole === 'faculty') {
+    let dynamicSubjects: SubjectRecord[] = [];
+    try {
+      dynamicSubjects = await fetchAllSubjects();
+    } catch {
+      dynamicSubjects = [];
+    }
+
+    const facultyProfile = getFacultyByIdentifier(email, dynamicSubjects);
+    const assignedSubjects = facultyProfile?.assignedSubjects || [];
+    let defaultSubject = facultyProfile?.defaultSubject || assignedSubjects[0] || '';
+
+    if (loginIdentifier) {
+      const cleanIdentUpper = loginIdentifier.trim().toUpperCase();
+      const matchedSubject = assignedSubjects.find(
+        (subj) => subj.toUpperCase() === cleanIdentUpper
+      );
+      if (matchedSubject) {
+        defaultSubject = matchedSubject;
+      }
+    }
+
+    const displayName = roleRow.name || facultyProfile?.name || 'Faculty';
+    const designation = facultyProfile?.designation || 'Faculty';
+
+    return {
+      user: {
+        id: authUser.id,
+        email,
+        name: displayName,
+        role: 'faculty',
+        class_id: baseClassId || 'CSE-25',
+        assignedSubjects,
+        defaultSubject,
+        facultyName: `${displayName} (${designation})`,
+      },
+    };
+  }
+
+  if (normalizedRole === 'cr') {
+    return {
+      user: {
+        id: authUser.id,
+        email,
+        name: roleRow.name || 'Class Representative (CR)',
+        role: 'cr',
+        class_id: baseClassId || (email.includes('aids') ? 'AIDS-25' : 'CSE-25'),
+      },
+    };
+  }
+
+  return {
+    user: {
+      id: authUser.id,
+      email,
+      name: roleRow.name || 'System Administrator',
+      role: 'admin',
+      class_id: baseClassId || 'CSE-25',
+    },
+  };
+}
+
+/**
+ * Verify active Supabase session against public.user_roles on boot or auth state refresh.
+ */
+export async function verifyCurrentSession(): Promise<AuthUser | null> {
+  clearLegacyAuthStorage();
+
+  if (!isSupabaseConfigured()) {
+    return null;
+  }
+
+  try {
+    const {
+      data: { session },
+      error,
+    } = await supabase.auth.getSession();
+
+    if (error || !session?.user) {
+      return null;
+    }
+
+    const roleRow = await fetchUserRoleRow(session.user.id);
+    if (!roleRow) {
+      await supabase.auth.signOut();
+      return null;
+    }
+
+    const { user } = await buildVerifiedAuthUser(session.user, roleRow);
+    if (!user) {
+      await supabase.auth.signOut();
+      return null;
+    }
+
+    return user;
   } catch {
-    // ignore
+    return null;
+  }
+}
+
+async function loginWithExpectedRole(
+  identifier: string,
+  password: string,
+  expectedRole: UserRole,
+  emptyIdentifierMessage: string
+): Promise<LoginResult> {
+  const cleanId = identifier.trim().toLowerCase();
+  const cleanPass = password.trim();
+
+  if (!cleanId) {
+    return { success: false, error: emptyIdentifierMessage };
+  }
+  if (!cleanPass) {
+    return { success: false, error: 'Please enter your password.' };
+  }
+  if (!isSupabaseConfigured()) {
+    return { success: false, error: 'Supabase authentication is not configured.' };
+  }
+
+  clearLegacyAuthStorage();
+  activeLoginFlows++;
+
+  try {
+    // 1. Resolve login identifier via SECURITY DEFINER RPC (keeps user_roles private from anon)
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { data: resolvedEmail, error: rpcError } = await (supabase as any).rpc(
+      'resolve_login_email',
+      {
+        p_identifier: cleanId,
+        p_expected_role: expectedRole,
+      }
+    );
+
+    let emailToSignIn: string | null = null;
+    if (!rpcError) {
+      emailToSignIn =
+        typeof resolvedEmail === 'string' && resolvedEmail.trim()
+          ? resolvedEmail.trim().toLowerCase()
+          : null;
+    } else if (cleanId.includes('@')) {
+      emailToSignIn = cleanId;
+    }
+
+    if (!emailToSignIn) {
+      return {
+        success: false,
+        error: `No matching ${expectedRole} account found for "${identifier.trim()}".`,
+      };
+    }
+
+    // 2. Authenticate credentials via Supabase Auth
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: emailToSignIn,
+      password: cleanPass,
+    });
+
+    if (error || !data.user) {
+      return {
+        success: false,
+        error: 'Invalid credentials. Please verify your login ID and password.',
+      };
+    }
+
+    // 3. Enforce strict role verification from public.user_roles
+    const roleRow = await fetchUserRoleRow(data.user.id);
+    const actualRole = roleRow?.role?.toLowerCase();
+
+    if (!roleRow || actualRole !== expectedRole) {
+      await supabase.auth.signOut();
+      return {
+        success: false,
+        error: `Access denied: this account is not authorized for the ${expectedRole} portal.`,
+      };
+    }
+
+    const { user: verifiedUser, error: profileError } = await buildVerifiedAuthUser(
+      data.user,
+      roleRow,
+      cleanId
+    );
+
+    if (!verifiedUser) {
+      await supabase.auth.signOut();
+      return {
+        success: false,
+        error: profileError || 'Unable to verify account profile.',
+      };
+    }
+
+    return { success: true, user: verifiedUser };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Authentication failed.',
+    };
+  } finally {
+    activeLoginFlows = Math.max(0, activeLoginFlows - 1);
   }
 }
 
 /**
- * Student Login
- * Username: Student's registered college email (e.g. abubuharii25.cse@spiher.ac.in) or Roll No (e.g. SPC25CSU001)
+ * Student Login (strictly role = 'student')
  */
 export async function loginStudent(
   identifier: string,
   password: string
 ): Promise<LoginResult> {
-  const cleanId = identifier.trim().toLowerCase();
-  const cleanPass = password.trim();
-
-  if (!cleanId) {
-    return { success: false, error: 'Please enter your registered college Email ID or Roll Number.' };
-  }
-
-  // 1. Try Supabase Auth first if email provided
-  if (isSupabaseConfigured() && cleanId.includes('@')) {
-    try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: cleanId,
-        password: cleanPass,
-      });
-
-      if (!error && data.user) {
-        const metadata = data.user.user_metadata || {};
-        const authUser: AuthUser = {
-          id: data.user.id,
-          email: data.user.email || cleanId,
-          name: metadata.name || 'Student',
-          role: 'student',
-          student_id: metadata.student_id || cleanId.split('@')[0].toUpperCase(),
-          class_id: metadata.class_id || 'CSE-25',
-        };
-        setStoredUser(authUser);
-        return { success: true, user: authUser };
-      }
-    } catch {
-      // fallback below
-    }
-  }
-
-  // 2. Local student lookup fallback
-  let allStudents = await fetchStudents();
-  if (!allStudents || allStudents.length === 0) {
-    allStudents = MASTER_STUDENTS.map((s) => ({
-      ...s,
-      email: s.email ?? null,
-    }));
-  }
-
-  const student = allStudents.find(
-    (s) =>
-      (s.email && s.email.toLowerCase() === cleanId) ||
-      s.student_id.toLowerCase() === cleanId
+  return loginWithExpectedRole(
+    identifier,
+    password,
+    'student',
+    'Please enter your registered college Email ID or Roll Number.'
   );
-
-  if (!student) {
-    return {
-      success: false,
-      error: `No registered student found matching "${identifier}". Please check your email or roll number.`,
-    };
-  }
-
-  if (!student.active) {
-    return {
-      success: false,
-      error: 'Your student account is currently deactivated. Please contact your Class Representative or Faculty.',
-    };
-  }
-
-  // Check custom password override or initial password
-  const customMap = getCustomPasswords();
-  const customPass = customMap[cleanId] || (student.email ? customMap[student.email.toLowerCase()] : undefined);
-
-  const isValid = customPass ? cleanPass === customPass : cleanPass === DEFAULT_STUDENT_PASSWORD;
-
-  if (!isValid) {
-    return {
-      success: false,
-      error: 'Invalid password. Please verify your credentials and try again.',
-    };
-  }
-
-  const authUser: AuthUser = {
-    id: student.student_id,
-    email: student.email || `${student.student_id.toLowerCase()}@spiher.ac.in`,
-    name: student.name,
-    role: 'student',
-    student_id: student.student_id,
-    class_id: student.class_id,
-  };
-
-  setStoredUser(authUser);
-  return { success: true, user: authUser };
 }
 
 /**
- * CR / Attendance Marking Login
+ * CR / Attendance Marking Login (strictly role = 'cr')
  */
 export async function loginCR(
   identifier: string,
   password: string
 ): Promise<LoginResult> {
-  const cleanId = identifier.trim().toLowerCase();
-  const cleanPass = password.trim();
-
-  // Normalize email
-  const fullEmail = cleanId.includes('@')
-    ? cleanId
-    : cleanId.includes('aids')
-    ? 'cr.aids25@spiher.ac.in'
-    : 'cr.cse25@spiher.ac.in';
-
-  // 1. Try Supabase Auth
-  if (isSupabaseConfigured()) {
-    try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: fullEmail,
-        password: cleanPass,
-      });
-
-      if (!error && data.user) {
-        const metadata = data.user.user_metadata || {};
-        const classId = metadata.class_id || (fullEmail.includes('aids') ? 'AIDS-25' : 'CSE-25');
-        const authUser: AuthUser = {
-          id: data.user.id,
-          email: data.user.email || fullEmail,
-          name: metadata.name || 'Class Representative (CR)',
-          role: 'cr',
-          class_id: classId,
-        };
-        setStoredUser(authUser);
-        return { success: true, user: authUser };
-      }
-    } catch {
-      // fallback below
-    }
-  }
-
-  // 2. Local validation fallback
-  const validIds = [
-    'cr@spiher.ac.in',
-    'cr.cse25@spiher.ac.in',
-    'cr.aids25@spiher.ac.in',
+  return loginWithExpectedRole(
+    identifier,
+    password,
     'cr',
-    'faculty@spiher.ac.in',
-  ];
-
-  if (!cleanId) {
-    return { success: false, error: 'Please enter your CR email or username.' };
-  }
-
-  if (!validIds.includes(cleanId) && !cleanId.includes('cr')) {
-    return {
-      success: false,
-      error: 'Unrecognized CR credentials. Please check your username or email.',
-    };
-  }
-
-  const customMap = getCustomPasswords();
-  const customPass = customMap[cleanId] || customMap['cr'] || customMap['cr@spiher.ac.in'];
-
-  const isValid = customPass ? cleanPass === customPass : DEFAULT_CR_PASSWORDS.includes(cleanPass);
-
-  if (!isValid) {
-    return {
-      success: false,
-      error: 'Invalid CR password. Please check your credentials.',
-    };
-  }
-
-  const classId = cleanId.includes('aids') ? 'AIDS-25' : 'CSE-25';
-
-  const authUser: AuthUser = {
-    id: 'cr_user',
-    email: fullEmail,
-    name: 'Class Representative (CR)',
-    role: 'cr',
-    class_id: classId,
-  };
-
-  setStoredUser(authUser);
-  return { success: true, user: authUser };
+    'Please enter your CR email or username.'
+  );
 }
 
 /**
- * Admin Portal Login
- */
-export async function loginAdmin(
-  identifier: string,
-  password: string
-): Promise<LoginResult> {
-  const cleanId = identifier.trim().toLowerCase();
-  const cleanPass = password.trim();
-
-  // Normalize email
-  const fullEmail = cleanId.includes('@') ? cleanId : 'admin@spiher.ac.in';
-
-  // 1. Try Supabase Auth
-  if (isSupabaseConfigured()) {
-    try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: fullEmail,
-        password: cleanPass,
-      });
-
-      if (!error && data.user) {
-        const metadata = data.user.user_metadata || {};
-        const authUser: AuthUser = {
-          id: data.user.id,
-          email: data.user.email || fullEmail,
-          name: metadata.name || 'System Administrator (HOD / Faculty)',
-          role: 'admin',
-          class_id: 'CSE-25',
-        };
-        setStoredUser(authUser);
-        return { success: true, user: authUser };
-      }
-    } catch {
-      // fallback below
-    }
-  }
-
-  // 2. Local validation fallback
-  const validIds = ['admin@spiher.ac.in', 'admin', 'principal@spiher.ac.in', 'hod@spiher.ac.in'];
-
-  if (!cleanId) {
-    return { success: false, error: 'Please enter your administrator email or username.' };
-  }
-
-  if (!validIds.includes(cleanId) && !cleanId.includes('admin')) {
-    return {
-      success: false,
-      error: 'Unrecognized administrator account. Please check your username.',
-    };
-  }
-
-  const customMap = getCustomPasswords();
-  const customPass = customMap[cleanId] || customMap['admin'] || customMap['admin@spiher.ac.in'];
-
-  const isValid = customPass ? cleanPass === customPass : DEFAULT_ADMIN_PASSWORDS.includes(cleanPass);
-
-  if (!isValid) {
-    return {
-      success: false,
-      error: 'Invalid administrator password. Please check your credentials.',
-    };
-  }
-
-  const authUser: AuthUser = {
-    id: 'admin_user',
-    email: fullEmail,
-    name: 'System Administrator (HOD / Faculty)',
-    role: 'admin',
-    class_id: 'CSE-25',
-  };
-
-  setStoredUser(authUser);
-  return { success: true, user: authUser };
-}
-
-/**
- * Faculty / Subject In-Charge Login
- * Allows faculty to login with their subject short code (e.g. 'os', 'dbms', 'dm', 'daa', 'iot', 'ca', 'uhv')
- * or their college email ID (e.g. 'faculty.os@spiher.ac.in').
+ * Faculty / Subject In-Charge Login (strictly role = 'faculty')
  */
 export async function loginFaculty(
   identifier: string,
   password: string
 ): Promise<LoginResult> {
-  const cleanId = identifier.trim().toLowerCase();
-  const cleanPass = password.trim();
-
-  if (!cleanId) {
-    return { success: false, error: 'Please enter your subject code or faculty email ID.' };
-  }
-
-  // 1. Find matching faculty record from dynamic Semester IV subjects + General Faculty
-  const dynamicSubjects = await fetchAllSubjects();
-  const faculty = getFacultyByIdentifier(cleanId, dynamicSubjects);
-  if (!faculty) {
-    return {
-      success: false,
-      error: `Unrecognized subject or faculty ID "${identifier}". Use a configured subject code or "faculty" for Class Advisor access.`,
-    };
-  }
-
-  // 2. Try Supabase Auth if online
-  if (isSupabaseConfigured() && faculty.email.includes('@')) {
-    try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email: faculty.email,
-        password: cleanPass,
-      });
-
-      if (!error && data.user) {
-        const authUser: AuthUser = {
-          id: data.user.id,
-          email: faculty.email,
-          name: faculty.name,
-          role: 'faculty',
-          class_id: 'CSE-25',
-          assignedSubjects: faculty.assignedSubjects,
-          defaultSubject: faculty.defaultSubject,
-          facultyName: `${faculty.name} (${faculty.designation})`,
-        };
-        setStoredUser(authUser);
-        return { success: true, user: authUser };
-      }
-    } catch {
-      // fallback below
-    }
-  }
-
-  // 3. Check custom password override or default faculty password
-  const customMap = getCustomPasswords();
-  const customPass =
-    customMap[cleanId] ||
-    customMap[faculty.username.toLowerCase()] ||
-    customMap[faculty.email.toLowerCase()];
-
-  const isValid = customPass ? cleanPass === customPass : cleanPass === faculty.defaultPassword;
-
-  if (!isValid) {
-    return {
-      success: false,
-      error: `Invalid password for ${faculty.name} (${faculty.assignedSubjects.join(', ')}). Please verify credentials.`,
-    };
-  }
-
-  const authUser: AuthUser = {
-    id: faculty.id,
-    email: faculty.email,
-    name: faculty.name,
-    role: 'faculty',
-    class_id: 'CSE-25',
-    assignedSubjects: faculty.assignedSubjects,
-    defaultSubject: faculty.defaultSubject,
-    facultyName: `${faculty.name} (${faculty.designation})`,
-  };
-
-  setStoredUser(authUser);
-  return { success: true, user: authUser };
+  return loginWithExpectedRole(
+    identifier,
+    password,
+    'faculty',
+    'Please enter your subject code or faculty email ID.'
+  );
 }
 
 /**
- * Change Password for any user (Student, CR, Faculty, Admin)
+ * Admin Portal Login (strictly role = 'admin')
+ */
+export async function loginAdmin(
+  identifier: string,
+  password: string
+): Promise<LoginResult> {
+  return loginWithExpectedRole(
+    identifier,
+    password,
+    'admin',
+    'Please enter your administrator email or username.'
+  );
+}
+
+/**
+ * Change Password for the currently signed-in user.
+ * Re-authenticates current password via signInWithPassword before calling updateUser.
  */
 export async function changeUserPassword(
   identifier: string,
   currentPass: string,
   newPass: string
 ): Promise<{ success: boolean; error?: string }> {
-  const cleanId = identifier.trim().toLowerCase();
   const cleanOld = currentPass.trim();
   const cleanNew = newPass.trim();
 
-  if (!cleanNew || cleanNew.length < 4) {
-    return { success: false, error: 'New password must be at least 4 characters long.' };
+  if (!cleanOld) {
+    return { success: false, error: 'Current password is required.' };
   }
 
-  // 1. Try Supabase Auth password update if connected
-  if (isSupabaseConfigured()) {
-    try {
-      const { error } = await supabase.auth.updateUser({
-        password: cleanNew,
-      });
-      if (!error) {
-        setCustomPassword(cleanId, cleanNew);
-        return { success: true };
-      }
-    } catch {
-      // fallback below
+  if (!cleanNew || cleanNew.length < 6) {
+    return { success: false, error: 'New password must be at least 6 characters long.' };
+  }
+
+  if (!isSupabaseConfigured()) {
+    return { success: false, error: 'Supabase authentication is not configured.' };
+  }
+
+  try {
+    const {
+      data: { user: sessionUser },
+      error: sessionError,
+    } = await supabase.auth.getUser();
+
+    if (sessionError || !sessionUser?.email) {
+      return {
+        success: false,
+        error: 'Your session has expired. Please sign in again before changing your password.',
+      };
     }
-  }
 
-  // 2. Verify current local password
-  const customMap = getCustomPasswords();
-  const customPass = customMap[cleanId];
-
-  let currentValid = false;
-  if (customPass) {
-    currentValid = cleanOld === customPass;
-  } else if (cleanId.includes('admin')) {
-    currentValid = DEFAULT_ADMIN_PASSWORDS.includes(cleanOld);
-  } else if (cleanId.includes('cr')) {
-    currentValid = DEFAULT_CR_PASSWORDS.includes(cleanOld);
-  } else {
-    // Check if faculty
-    const faculty = getFacultyByIdentifier(cleanId);
-    if (faculty) {
-      currentValid = cleanOld === faculty.defaultPassword;
-    } else {
-      currentValid = cleanOld === DEFAULT_STUDENT_PASSWORD;
+    const email = sessionUser.email.toLowerCase();
+    const cleanId = identifier.trim().toLowerCase();
+    if (cleanId && cleanId.includes('@') && cleanId !== email) {
+      return {
+        success: false,
+        error: 'You can only change the password for your currently signed-in account.',
+      };
     }
-  }
 
-  if (!currentValid) {
-    return { success: false, error: 'Current password is incorrect.' };
-  }
+    const { error: reauthError } = await supabase.auth.signInWithPassword({
+      email,
+      password: cleanOld,
+    });
 
-  setCustomPassword(cleanId, cleanNew);
-  return { success: true };
+    if (reauthError) {
+      return { success: false, error: 'Current password is incorrect.' };
+    }
+
+    const { error: updateError } = await supabase.auth.updateUser({
+      password: cleanNew,
+    });
+
+    if (updateError) {
+      return { success: false, error: updateError.message };
+    }
+
+    return { success: true };
+  } catch (err) {
+    return {
+      success: false,
+      error: err instanceof Error ? err.message : 'Failed to update password.',
+    };
+  }
 }
 
 /**
- * Logout
+ * Logout from Supabase Auth and clear legacy storage keys.
  */
 export async function logoutUser(): Promise<void> {
   if (isSupabaseConfigured()) {
     try {
       await supabase.auth.signOut();
     } catch {
-      // ignore
+      // ignore signOut network errors
     }
   }
-  setStoredUser(null);
+  clearLegacyAuthStorage();
 }

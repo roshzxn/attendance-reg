@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { ClassId, SemesterSettings } from '../../types';
 import { useApp } from '../../context/AppContext';
+import { useAuth } from '../../context/AuthContext';
 import {
   verifyAdminPassword,
   getSystemDiagnostics,
@@ -35,7 +36,6 @@ import {
   resetDayCycle,
   restoreMasterRoster,
   reactivateAllStudents,
-  resetAllStudentPasswords,
   exportFullDatabaseBackup,
   importFullDatabaseBackup,
   executeFullFactoryReset,
@@ -68,6 +68,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
   const toast = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { semesterSettings, updateSemesterSettings } = useApp();
+  const { user } = useAuth();
 
   // Editable Semester Settings State
   const [semDraft, setSemDraft] = useState<SemesterSettings>(semesterSettings);
@@ -112,7 +113,6 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
   const [showFactoryModal, setShowFactoryModal] = useState<boolean>(false);
   const [factoryConfirmText, setFactoryConfirmText] = useState<string>('');
   const [confirmAction, setConfirmAction] = useState<
-    | { type: 'passwords' }
     | { type: 'reset_att'; classOnly: boolean }
     | { type: 'reset_cycle' }
     | { type: 'restore_master' }
@@ -173,7 +173,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
     setUnlockError(null);
 
     try {
-      const isValid = await verifyAdminPassword(passwordInput);
+      const isValid = await verifyAdminPassword(passwordInput, user?.email);
       if (isValid) {
         setIsUnlocked(true);
         toast.success('Admin System Controls Unlocked', 'Authentication Verified');
@@ -251,10 +251,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
     }
   };
 
-  // 4. Reset Student Passwords
-  const handleResetPasswords = () => setConfirmAction({ type: 'passwords' });
-
-  // 5. Reset Attendance Records
+  // 4. Reset Attendance Records
   const handleResetAttendance = (classOnly: boolean) =>
     setConfirmAction({ type: 'reset_att', classOnly });
 
@@ -289,10 +286,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
     if (!confirmAction) return;
     setActionLoading(confirmAction.type);
     try {
-      if (confirmAction.type === 'passwords') {
-        const count = await resetAllStudentPasswords();
-        toast.success(`Reset ${count} custom student passwords back to spiher@123`, 'Passwords Reset');
-      } else if (confirmAction.type === 'reset_att') {
+      if (confirmAction.type === 'reset_att') {
         const targetLabel = confirmAction.classOnly ? selectedClassId : 'ALL classes (CSE-25 and AIDS-25)';
         const count = await resetAttendance(confirmAction.classOnly ? selectedClassId : undefined);
         toast.success(`Erased ${count} attendance records for ${targetLabel}`, 'Attendance Cleared');
@@ -890,27 +884,20 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
               </Button>
             </div>
 
-            {/* Reset Passwords */}
+            {/* Password Security Status */}
             <div className="p-4 bg-slate-50 border border-slate-200 rounded-2xl flex flex-col justify-between gap-3">
               <div>
                 <h4 className="text-xs font-black text-slate-900 flex items-center gap-1.5">
-                  <KeyRound className="w-4 h-4 text-amber-600" />
-                  <span>Reset All Student Passwords</span>
+                  <KeyRound className="w-4 h-4 text-emerald-600" />
+                  <span>Supabase Auth Password Security</span>
                 </h4>
                 <p className="text-[11px] text-slate-500 mt-1">
-                  Clears all custom student passwords and restores the default password (spiher@123) for all students.
+                  All student, CR, faculty, and admin credentials are verified via encrypted Supabase Auth sessions. Plaintext local password overrides are disabled.
                 </p>
               </div>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleResetPasswords}
-                isLoading={actionLoading === 'passwords'}
-                className="w-full bg-white text-amber-800 border-amber-300 hover:bg-amber-50 font-bold text-xs gap-1.5 rounded-xl cursor-pointer"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset Passwords to spiher@123</span>
-              </Button>
+              <Badge variant="success" size="sm" className="w-fit font-bold">
+                Encrypted Supabase Auth Enforced
+              </Badge>
             </div>
           </div>
         </CardContent>
@@ -1080,7 +1067,6 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
                 <li>All attendance records for CSE-25 and AIDS-25 will be permanently deleted.</li>
                 <li>All Day 1–6 cycle logs and marked holidays will be erased.</li>
                 <li>Student rosters will be restored to the 60 master SPIHER records.</li>
-                <li>All student passwords will be reset to spiher@123.</li>
               </ul>
 
               <div>
@@ -1127,9 +1113,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
       <ConfirmDialog
         isOpen={Boolean(confirmAction)}
         title={
-          confirmAction?.type === 'passwords'
-            ? 'Reset Student Passwords'
-            : confirmAction?.type === 'reset_att'
+          confirmAction?.type === 'reset_att'
             ? 'Erase Attendance Records'
             : confirmAction?.type === 'reset_cycle'
             ? 'Reset Day-Cycle & Holidays'
@@ -1138,9 +1122,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
             : 'Restore Master Roster'
         }
         message={
-          confirmAction?.type === 'passwords'
-            ? 'Reset all custom student passwords back to default (spiher@123)?'
-            : confirmAction?.type === 'reset_att'
+          confirmAction?.type === 'reset_att'
             ? `Are you sure you want to permanently erase all attendance records for ${
                 confirmAction.classOnly ? selectedClassId : 'ALL classes (CSE-25 and AIDS-25)'
               }? This cannot be undone.`
@@ -1152,9 +1134,7 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
         }
         variant={confirmAction?.type === 'restore_master' ? 'primary' : 'danger'}
         confirmLabel={
-          confirmAction?.type === 'passwords'
-            ? 'Reset Passwords'
-            : confirmAction?.type === 'restore_master'
+          confirmAction?.type === 'restore_master'
             ? 'Restore Roster'
             : 'Confirm & Clear'
         }

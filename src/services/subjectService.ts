@@ -66,11 +66,13 @@ function mapDbRowToSubject(row: Record<string, unknown>): SubjectRecord {
     hoursPerWeek: String(row.hours_per_week || '4'),
     facultyName: String(row.faculty_name || ''),
     facultyUsername: row.faculty_username ? String(row.faculty_username) : undefined,
-    facultyPassword: row.faculty_password ? String(row.faculty_password) : undefined,
     isLab: Boolean(row.is_lab),
     created_at: row.created_at ? String(row.created_at) : undefined,
   };
 }
+
+const SUBJECT_SELECT_COLUMNS =
+  'subject_id, class_id, code, short_form, name, hours_per_week, faculty_name, faculty_username, is_lab, created_at';
 
 /**
  * Fetch configured subjects for a class. Returns [] when none are configured yet.
@@ -81,7 +83,7 @@ export async function fetchSubjects(classId: string): Promise<SubjectRecord[]> {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { data, error } = await (supabase as any)
         .from('subjects')
-        .select('*')
+        .select(SUBJECT_SELECT_COLUMNS)
         .eq('class_id', classId)
         .order('is_lab', { ascending: true })
         .order('short_form', { ascending: true });
@@ -108,7 +110,7 @@ export async function fetchAllSubjects(): Promise<SubjectRecord[]> {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const { data, error } = await (supabase as any)
         .from('subjects')
-        .select('*')
+        .select(SUBJECT_SELECT_COLUMNS)
         .order('short_form', { ascending: true });
 
       if (!error && Array.isArray(data)) {
@@ -158,6 +160,11 @@ export async function saveSubject(
     throw new Error('Subject full name is required.');
   }
 
+  const cleanPassword = input.facultyPassword?.trim() || '';
+  if (cleanPassword && cleanPassword.length < 6) {
+    throw new Error('Faculty password must be at least 6 characters long.');
+  }
+
   const now = new Date().toISOString();
   const payload = {
     class_id: input.class_id,
@@ -167,7 +174,7 @@ export async function saveSubject(
     hours_per_week: input.hoursPerWeek.trim() || '4',
     faculty_name: input.facultyName.trim(),
     faculty_username: input.facultyUsername?.trim().toLowerCase() || null,
-    faculty_password: input.facultyPassword?.trim() || null,
+    faculty_password: null,
     is_lab: Boolean(input.isLab),
   };
 
@@ -184,7 +191,7 @@ export async function saveSubject(
           .from('subjects')
           .update(payload)
           .eq('subject_id', input.subject_id)
-          .select()
+          .select(SUBJECT_SELECT_COLUMNS)
           .single();
 
         if (!error && data) {
@@ -197,7 +204,7 @@ export async function saveSubject(
         const { data, error } = await sb
           .from('subjects')
           .upsert(payload, { onConflict: 'class_id,short_form' })
-          .select()
+          .select(SUBJECT_SELECT_COLUMNS)
           .single();
 
         if (!error && data) {
@@ -205,6 +212,27 @@ export async function saveSubject(
           syncedToCloud = true;
         } else if (error) {
           warning = `Saved locally; Supabase sync pending (${error.message}).`;
+        }
+      }
+
+      if (cleanPassword) {
+        const cleanUsername = (input.facultyUsername || cleanShort)
+          .trim()
+          .toLowerCase()
+          .replace(/\s+/g, '');
+        const facultyEmail = cleanUsername.includes('@')
+          ? cleanUsername
+          : `faculty.${cleanUsername}@spiher.ac.in`;
+
+        const { error: authRpcError } = await sb.rpc('admin_upsert_faculty_auth', {
+          p_email: facultyEmail,
+          p_password: cleanPassword,
+          p_name: input.facultyName.trim() || `${cleanShort} Faculty`,
+        });
+
+        if (authRpcError) {
+          const authMsg = `Faculty Auth provisioning failed (${authRpcError.message}).`;
+          warning = warning ? `${warning} ${authMsg}` : authMsg;
         }
       }
     } catch (err) {
@@ -223,7 +251,6 @@ export async function saveSubject(
       hoursPerWeek: payload.hours_per_week,
       facultyName: payload.faculty_name,
       facultyUsername: payload.faculty_username || undefined,
-      facultyPassword: payload.faculty_password || undefined,
       isLab: payload.is_lab,
       created_at: now,
     };
@@ -280,7 +307,6 @@ export async function copySubjectsToClass(
       hoursPerWeek: subj.hoursPerWeek,
       facultyName: subj.facultyName,
       facultyUsername: subj.facultyUsername,
-      facultyPassword: subj.facultyPassword,
       isLab: subj.isLab,
     });
     count++;

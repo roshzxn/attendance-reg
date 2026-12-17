@@ -89,7 +89,7 @@ export const SubjectManager: React.FC<SubjectManagerProps> = ({
       hoursPerWeek: subj.hoursPerWeek,
       facultyName: subj.facultyName,
       facultyUsername: subj.facultyUsername || '',
-      facultyPassword: subj.facultyPassword || '',
+      facultyPassword: '',
       isLab: subj.isLab,
       copyToSibling: false,
     });
@@ -101,6 +101,11 @@ export const SubjectManager: React.FC<SubjectManagerProps> = ({
     e.preventDefault();
     if (!form.shortForm.trim() || !form.name.trim()) {
       setFormError('Both Short Code (e.g. CN) and Subject Name are required.');
+      return;
+    }
+
+    if (form.facultyPassword.trim() && form.facultyPassword.trim().length < 6) {
+      setFormError('Faculty password must be at least 6 characters long.');
       return;
     }
 
@@ -422,13 +427,18 @@ export const SubjectManager: React.FC<SubjectManagerProps> = ({
                 </div>
                 <div>
                   <label className="block text-[11px] font-bold text-slate-600 uppercase tracking-wide mb-1">
-                    Faculty Password (Optional)
+                    Set / Reset Faculty Password (Optional)
                   </label>
                   <input
-                    type="text"
+                    type="password"
+                    autoComplete="new-password"
                     value={form.facultyPassword}
                     onChange={(e) => setForm({ ...form, facultyPassword: e.target.value })}
-                    placeholder={`Default: faculty@${(form.shortForm || 'code').toLowerCase()}123`}
+                    placeholder={
+                      form.subject_id
+                        ? 'Leave blank to keep existing password'
+                        : 'Min 6 chars (provisions Auth login)'
+                    }
                     className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-xs font-mono bg-white"
                   />
                 </div>
