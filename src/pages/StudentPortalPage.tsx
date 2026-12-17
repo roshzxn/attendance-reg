@@ -1,4 +1,5 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useApp } from '../context/AppContext';
 import { useStudentProfile } from '../hooks/useStudentProfile';
@@ -21,13 +22,17 @@ import {
   RotateCcw,
   Info,
   ShieldCheck,
+  ShieldAlert,
   Zap,
   LayoutList,
   Table2,
+  Eye,
+  Users,
+  LogOut,
 } from 'lucide-react';
 import { getAcademicMonthsForSettings } from '../services/semesterSettingsService';
 import { formatDate } from '../lib/utils';
-import { Student } from '../services/studentService';
+import { fetchStudents, Student } from '../services/studentService';
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -119,29 +124,111 @@ function StatusPill({ status }: { status: 'P' | 'A' | 'OD' }) {
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export const StudentPortalPage: React.FC = () => {
-  const { user } = useAuth();
+  const { user, realIsAdmin, logout } = useAuth();
+  const navigate = useNavigate();
   const { semesterSettings } = useApp();
   const academicMonths = useMemo(
     () => getAcademicMonthsForSettings(semesterSettings),
     [semesterSettings]
   );
 
-  // Resolve student object
-  const currentStudent = useMemo<Student>(() => {
-    if (user?.student_id) {
-      const match = MASTER_STUDENTS.find((s) => s.student_id === user.student_id);
-      if (match) return { ...match, email: match.email ?? null };
+  // ── Admin Student Inspector state (only active when realIsAdmin is true) ──
+  const [inspectorStudents, setInspectorStudents] = useState<Student[]>([]);
+  const [inspectorLoading, setInspectorLoading] = useState(false);
+  const [inspectorClassFilter, setInspectorClassFilter] = useState<'ALL' | 'CSE-25' | 'AIDS-25'>('ALL');
+  const [inspectorSearch, setInspectorSearch] = useState('');
+  const [selectedStudentId, setSelectedStudentId] = useState<string>('');
+
+  useEffect(() => {
+    if (!realIsAdmin) {
+      setInspectorStudents([]);
+      setSelectedStudentId('');
+      return;
+    }
+
+    let cancelled = false;
+    setInspectorLoading(true);
+    Promise.all([fetchStudents('CSE-25'), fetchStudents('AIDS-25')])
+      .then(([cseStudents, aidsStudents]) => {
+        if (cancelled) return;
+        const activeList = [...cseStudents, ...aidsStudents]
+          .filter((s) => s.active !== false)
+          .sort((a, b) => a.student_id.localeCompare(b.student_id));
+        setInspectorStudents(activeList);
+        setSelectedStudentId((prev) =>
+          prev && activeList.some((s) => s.student_id === prev)
+            ? prev
+            : activeList[0]?.student_id || ''
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setInspectorStudents([]);
+      })
+      .finally(() => {
+        if (!cancelled) setInspectorLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [realIsAdmin]);
+
+  const cseCount = useMemo(
+    () => inspectorStudents.filter((s) => s.class_id === 'CSE-25').length,
+    [inspectorStudents]
+  );
+  const aidsCount = useMemo(
+    () => inspectorStudents.filter((s) => s.class_id === 'AIDS-25').length,
+    [inspectorStudents]
+  );
+
+  const filteredInspectorStudents = useMemo(() => {
+    const q = inspectorSearch.trim().toLowerCase();
+    return inspectorStudents.filter((s) => {
+      if (inspectorClassFilter !== 'ALL' && s.class_id !== inspectorClassFilter) {
+        return false;
+      }
+      if (!q) return true;
+      return (
+        s.name.toLowerCase().includes(q) ||
+        s.student_id.toLowerCase().includes(q) ||
+        (s.email && s.email.toLowerCase().includes(q))
+      );
+    });
+  }, [inspectorStudents, inspectorClassFilter, inspectorSearch]);
+
+  // Resolve student object (strictly locked to user.student_id for real students)
+  const currentStudent = useMemo<Student | null>(() => {
+    if (realIsAdmin) {
+      if (!inspectorStudents.length) return null;
+      return (
+        inspectorStudents.find((s) => s.student_id === selectedStudentId) ||
+        inspectorStudents[0] ||
+        null
+      );
+    }
+
+    // Never fall back to MASTER_STUDENTS[0] for non-admin accounts
+    if (!user?.student_id) {
+      return null;
+    }
+
+    const match = MASTER_STUDENTS.find((s) => s.student_id === user.student_id);
+    if (match) {
       return {
-        student_id: user.student_id,
-        name: user.name,
-        class_id: user.class_id || 'CSE-25',
-        email: user.email ?? null,
-        active: true,
+        ...match,
+        class_id: user.class_id || match.class_id,
+        email: user.email ?? match.email ?? null,
       };
     }
-    const d = MASTER_STUDENTS[0];
-    return { ...d, email: d.email ?? null };
-  }, [user]);
+    return {
+      student_id: user.student_id,
+      name: user.name,
+      class_id: user.class_id || 'CSE-25',
+      email: user.email ?? null,
+      active: true,
+    };
+  }, [realIsAdmin, inspectorStudents, selectedStudentId, user]);
 
   const {
     filteredHistory,
@@ -159,11 +246,14 @@ export const StudentPortalPage: React.FC = () => {
     statusFilter,
     setStatusFilter,
     resetFilters,
-  } = useStudentProfile(currentStudent.student_id, currentStudent.class_id);
+  } = useStudentProfile(
+    currentStudent?.student_id ?? null,
+    currentStudent?.class_id ?? 'CSE-25'
+  );
 
-  const [search, setSearch] = React.useState('');
+  const [search, setSearch] = useState('');
   // Default to cards on mobile (< sm), table otherwise — start with cards since it's better on phone
-  const [viewMode, setViewMode] = React.useState<'table' | 'cards'>('cards');
+  const [viewMode, setViewMode] = useState<'table' | 'cards'>('cards');
 
   // Final displayed records after search
   const displayedHistory = useMemo(() => {
@@ -240,9 +330,203 @@ export const StudentPortalPage: React.FC = () => {
     search.trim() !== '',
   ].filter(Boolean).length;
 
+  // Access-denied state when non-admin user lacks a linked student_id
+  if (!realIsAdmin && !currentStudent) {
+    return (
+      <div className="max-w-lg mx-auto my-8 sm:my-14">
+        <div className="bg-white rounded-2xl border border-rose-200 shadow-lg p-6 sm:p-8 text-center space-y-4">
+          <div className="w-14 h-14 mx-auto rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600">
+            <ShieldAlert className="w-7 h-7" />
+          </div>
+          <div className="space-y-1.5">
+            <h1 className="text-lg font-black text-slate-900">Access Denied — Student ID Required</h1>
+            <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
+              Your account is not linked to an active student roll number. Attendance records are
+              strictly isolated and cannot be displayed without a verified student identity.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              logout();
+              navigate('/login');
+            }}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Sign Out</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-4 pb-16 w-full">
 
+      {/* ════════════════════════════════════════
+          ADMIN STUDENT INSPECTOR
+         ════════════════════════════════════════ */}
+      {realIsAdmin && (
+        <div className="bg-white rounded-2xl border border-indigo-200/90 shadow-sm overflow-hidden">
+          <div className="px-4 py-3 bg-gradient-to-r from-indigo-50 via-blue-50/70 to-white border-b border-indigo-100 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <Eye className="w-4 h-4" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-xs sm:text-sm font-black text-slate-900 leading-tight">
+                  Admin Student Inspector
+                </h2>
+                <p className="text-[10px] text-slate-500 leading-tight">
+                  Inspect any active CSE-25 or AIDS-25 student portal view
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <Badge variant="purple" size="sm">
+                <Users className="w-3 h-3 mr-1" />
+                {inspectorStudents.length} active
+              </Badge>
+              {currentStudent && (
+                <Badge variant="info" size="sm">
+                  {currentStudent.student_id}
+                </Badge>
+              )}
+            </div>
+          </div>
+
+          <div className="p-3 sm:p-4 space-y-3">
+            {/* Class filter + Search + Student dropdown */}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
+              {/* Class tabs */}
+              <div className="md:col-span-4 flex items-center gap-1 p-1 bg-slate-100 rounded-xl border border-slate-200">
+                {(['ALL', 'CSE-25', 'AIDS-25'] as const).map((cls) => {
+                  const active = inspectorClassFilter === cls;
+                  const count =
+                    cls === 'ALL'
+                      ? inspectorStudents.length
+                      : cls === 'CSE-25'
+                      ? cseCount
+                      : aidsCount;
+                  return (
+                    <button
+                      key={cls}
+                      type="button"
+                      onClick={() => setInspectorClassFilter(cls)}
+                      className={`flex-1 px-2 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'bg-white text-indigo-700 shadow-2xs font-black'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {cls === 'ALL' ? 'All' : cls} ({count})
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Search input */}
+              <div className="md:col-span-4 relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={inspectorSearch}
+                  onChange={(e) => setInspectorSearch(e.target.value)}
+                  placeholder="Search roll no or name…"
+                  aria-label="Search active students"
+                  className="w-full pl-8 pr-8 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs font-medium text-slate-800 focus:bg-white focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 outline-none transition"
+                />
+                {inspectorSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setInspectorSearch('')}
+                    aria-label="Clear student search"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+
+              {/* Student selector dropdown */}
+              <div className="md:col-span-4">
+                <select
+                  aria-label="Select student to inspect"
+                  value={selectedStudentId}
+                  onChange={(e) => setSelectedStudentId(e.target.value)}
+                  disabled={inspectorLoading || filteredInspectorStudents.length === 0}
+                  className="w-full bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-400 cursor-pointer disabled:opacity-60"
+                >
+                  {inspectorLoading ? (
+                    <option value="">Loading active students…</option>
+                  ) : filteredInspectorStudents.length === 0 ? (
+                    <option value="">No matching active students</option>
+                  ) : (
+                    filteredInspectorStudents.map((s) => (
+                      <option key={s.student_id} value={s.student_id}>
+                        {s.student_id} — {s.name} ({s.class_id})
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+            </div>
+
+            {/* Quick-pick chips when searching */}
+            {inspectorSearch.trim() !== '' && filteredInspectorStudents.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 pt-0.5">
+                {filteredInspectorStudents.slice(0, 6).map((s) => {
+                  const isSelected = currentStudent?.student_id === s.student_id;
+                  return (
+                    <button
+                      key={s.student_id}
+                      type="button"
+                      onClick={() => setSelectedStudentId(s.student_id)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-indigo-600 text-white border-indigo-600'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700'
+                      }`}
+                    >
+                      <span className="font-mono">{s.student_id}</span>
+                      <span className="truncate max-w-[140px]">{s.name}</span>
+                    </button>
+                  );
+                })}
+                {filteredInspectorStudents.length > 6 && (
+                  <span className="text-[10px] text-slate-400 self-center px-1">
+                    +{filteredInspectorStudents.length - 6} more in dropdown
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {!currentStudent ? (
+        <div className="bg-white rounded-2xl border border-slate-200 py-14 text-center flex flex-col items-center gap-3">
+          {inspectorLoading ? (
+            <>
+              <Loader2 className="w-7 h-7 animate-spin text-indigo-500" />
+              <span className="text-xs font-medium text-slate-500">
+                Loading active students…
+              </span>
+            </>
+          ) : (
+            <>
+              <Users className="w-10 h-10 text-slate-200" />
+              <p className="font-black text-slate-700 text-sm">No active students found</p>
+              <p className="text-xs text-slate-400">
+                Verify active student records in CSE-25 or AIDS-25.
+              </p>
+            </>
+          )}
+        </div>
+      ) : (
+        <>
       {/* ════════════════════════════════════════
           HERO HEADER
          ════════════════════════════════════════ */}
@@ -766,6 +1050,8 @@ export const StudentPortalPage: React.FC = () => {
           )}
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };
