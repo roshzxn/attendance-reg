@@ -6,6 +6,7 @@ import {
   fetchSemesterSettings,
   saveSemesterSettings,
 } from '../services/semesterSettingsService';
+import { useAuth } from './AuthContext';
 
 interface AppContextType {
   selectedClassId: ClassId;
@@ -23,6 +24,7 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 const CLASS_STORAGE_KEY = 'smart_cr_selected_class';
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const { user } = useAuth();
   const [selectedClassId, setSelectedClassIdState] = useState<ClassId>(() => {
     const saved = localStorage.getItem(CLASS_STORAGE_KEY);
     if (saved === 'CSE-25' || saved === 'AIDS-25') {
@@ -41,8 +43,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   useEffect(() => {
-    refreshSemesterSettings();
-  }, [refreshSemesterSettings]);
+    if (user?.id) {
+      void refreshSemesterSettings();
+    }
+  }, [user?.id, refreshSemesterSettings]);
 
   const updateSemesterSettings = useCallback(async (next: SemesterSettings) => {
     const res = await saveSemesterSettings(next);

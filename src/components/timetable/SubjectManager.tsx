@@ -128,13 +128,16 @@ export const SubjectManager: React.FC<SubjectManagerProps> = ({
         !form.subject_id && form.copyToSibling ? siblingClassId : undefined
       );
 
-      toast.success(
-        res.warning ||
+      if (res.warning) {
+        toast.warning(res.warning, 'Saved Locally Only');
+      } else {
+        toast.success(
           `Saved ${form.shortForm.trim().toUpperCase()} for ${classId}${
             !form.subject_id && form.copyToSibling ? ` & ${siblingClassId}` : ''
           }.`,
-        'Subject Saved'
-      );
+          'Subject Saved'
+        );
+      }
       setShowForm(false);
     } catch (err) {
       setFormError(String(err));

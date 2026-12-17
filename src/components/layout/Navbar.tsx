@@ -23,6 +23,11 @@ import { UserRole } from '../../types/auth';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { StaggeredMenu } from './StaggeredMenu';
 import { cn } from '../../lib/utils';
+import {
+  OfflineSyncStatus,
+  subscribeToSyncStatus,
+  syncOfflineQueueNow,
+} from '../../services/offlineSyncService';
 
 const ROLE_OPTIONS: { value: UserRole; label: string }[] = [
   { value: 'admin', label: 'Admin' },
@@ -52,6 +57,17 @@ export const Navbar: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
+  const [syncStatus, setSyncStatus] = useState<OfflineSyncStatus>({
+    isOnline: typeof navigator !== 'undefined' ? navigator.onLine : true,
+    pendingCount: 0,
+    isSyncing: false,
+    lastSyncedAt: null,
+    lastError: null,
+  });
+
+  useEffect(() => {
+    return subscribeToSyncStatus(setSyncStatus);
+  }, []);
 
   const isLoginPage = location.pathname.startsWith('/login');
   const isStudentView = effectiveRole === 'student';
@@ -556,14 +572,66 @@ export const Navbar: React.FC = () => {
 
                     {isAuthenticated && user ? (
                       <div className="flex items-center gap-1 bg-slate-50 border border-slate-200/90 p-1 pl-2 rounded-2xl shadow-2xs">
-                        {/* Cloud Sync indicator dot */}
-                        <div
-                          className="flex items-center gap-1 pr-1 text-[10px] font-bold text-emerald-700"
-                          title="Supabase Cloud Live Connected"
+                        {/* Live Cloud Sync indicator */}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (syncStatus.pendingCount > 0 || syncStatus.lastError) {
+                              void syncOfflineQueueNow();
+                            }
+                          }}
+                          className={cn(
+                            'flex items-center gap-1 pr-1 text-[10px] font-bold whitespace-nowrap',
+                            !syncStatus.isOnline
+                              ? 'text-amber-700'
+                              : syncStatus.lastError
+                              ? 'text-rose-700 cursor-pointer hover:underline'
+                              : syncStatus.isSyncing
+                              ? 'text-blue-700'
+                              : syncStatus.pendingCount > 0
+                              ? 'text-amber-700 cursor-pointer hover:underline'
+                              : 'text-emerald-700'
+                          )}
+                          title={
+                            !syncStatus.isOnline
+                              ? `Offline (${syncStatus.pendingCount} pending locally)`
+                              : syncStatus.lastError
+                              ? `Sync error: ${syncStatus.lastError} (click to retry)`
+                              : syncStatus.isSyncing
+                              ? 'Syncing records with Supabase...'
+                              : syncStatus.pendingCount > 0
+                              ? `${syncStatus.pendingCount} queued record(s) pending — click to sync now`
+                              : syncStatus.lastSyncedAt
+                              ? `Supabase synced at ${syncStatus.lastSyncedAt}`
+                              : 'Supabase Cloud Connected'
+                          }
                         >
-                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                          <span className="hidden 2xl:inline">Sync</span>
-                        </div>
+                          <span
+                            className={cn(
+                              'w-1.5 h-1.5 rounded-full shrink-0',
+                              !syncStatus.isOnline
+                                ? 'bg-amber-500'
+                                : syncStatus.lastError
+                                ? 'bg-rose-500'
+                                : syncStatus.isSyncing
+                                ? 'bg-blue-500 animate-ping'
+                                : syncStatus.pendingCount > 0
+                                ? 'bg-amber-500 animate-pulse'
+                                : 'bg-emerald-500'
+                            )}
+                          />
+                          <span className="hidden 2xl:inline">
+                            {!syncStatus.isOnline
+                              ? 'Offline'
+                              : syncStatus.lastError
+                              ? 'Sync Err'
+                              : syncStatus.isSyncing
+                              ? 'Syncing'
+                              : syncStatus.pendingCount > 0
+                              ? `${syncStatus.pendingCount} Pending`
+                              : 'Sync'}
+                          </span>
+                        </button>
 
                         <div className="h-4 w-px bg-slate-200" />
 

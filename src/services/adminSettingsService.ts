@@ -76,6 +76,18 @@ export async function verifyAdminPassword(
   }
 }
 
+function estimateSmartCrStorageBytes(): number {
+  let totalBytes = 0;
+  for (let i = 0; i < localStorage.length; i++) {
+    const key = localStorage.key(i);
+    if (key && key.startsWith('smart_cr_')) {
+      const val = localStorage.getItem(key);
+      totalBytes += (key.length + (val ? val.length : 0)) * 2;
+    }
+  }
+  return totalBytes;
+}
+
 /**
  * Get comprehensive system health and storage diagnostics
  */
@@ -85,8 +97,49 @@ export async function getSystemDiagnostics(): Promise<SystemDiagnostics> {
   let totalAttendanceRecords = 0;
   let totalDayCycleEntries = 0;
   let totalHolidays = 0;
+  let isDatabaseConnected = false;
 
-  // Students
+  // Prefer live Supabase table counts when online & authenticated
+  if (isSupabaseConfigured() && (typeof navigator === 'undefined' || navigator.onLine)) {
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (sessionData.session) {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const sb = supabase as any;
+        const [stuTotalRes, stuActiveRes, attRes, dcRes, holRes] = await Promise.all([
+          sb.from('students').select('*', { count: 'exact', head: true }),
+          sb.from('students').select('*', { count: 'exact', head: true }).eq('active', true),
+          sb.from('attendance').select('*', { count: 'exact', head: true }),
+          sb.from('day_cycle_log').select('*', { count: 'exact', head: true }),
+          sb.from('day_cycle_log').select('*', { count: 'exact', head: true }).eq('is_holiday', true),
+        ]);
+
+        if (!stuTotalRes.error && !attRes.error && !dcRes.error) {
+          isDatabaseConnected = true;
+          totalStudents = stuTotalRes.count ?? 0;
+          activeStudents = stuActiveRes.error ? totalStudents : stuActiveRes.count ?? 0;
+          totalAttendanceRecords = attRes.count ?? 0;
+          totalDayCycleEntries = dcRes.count ?? 0;
+          totalHolidays = holRes.error ? 0 : holRes.count ?? 0;
+
+          return {
+            isDatabaseConnected,
+            totalStudents,
+            activeStudents,
+            deactivatedStudents: Math.max(0, totalStudents - activeStudents),
+            totalAttendanceRecords,
+            totalDayCycleEntries,
+            totalHolidays,
+            storageSizeBytes: estimateSmartCrStorageBytes(),
+          };
+        }
+      }
+    } catch {
+      // Fallback to localStorage cache diagnostics below
+    }
+  }
+
+  // Fallback: LocalStorage cache diagnostics
   try {
     const raw = localStorage.getItem('smart_cr_students_cache');
     const studentsList = raw ? JSON.parse(raw) : MASTER_STUDENTS;
@@ -124,25 +177,15 @@ export async function getSystemDiagnostics(): Promise<SystemDiagnostics> {
     }
   }
 
-  // Estimate local storage usage
-  let totalBytes = 0;
-  for (let i = 0; i < localStorage.length; i++) {
-    const key = localStorage.key(i);
-    if (key && key.startsWith('smart_cr_')) {
-      const val = localStorage.getItem(key);
-      totalBytes += (key.length + (val ? val.length : 0)) * 2;
-    }
-  }
-
   return {
-    isDatabaseConnected: isSupabaseConfigured(),
+    isDatabaseConnected,
     totalStudents,
     activeStudents,
     deactivatedStudents: totalStudents - activeStudents,
     totalAttendanceRecords,
     totalDayCycleEntries,
     totalHolidays,
-    storageSizeBytes: totalBytes,
+    storageSizeBytes: estimateSmartCrStorageBytes(),
   };
 }
 
@@ -166,6 +209,7 @@ export async function resetAttendance(classId?: ClassId): Promise<number> {
       } else {
         deletedCount = list.length;
         localStorage.removeItem('smart_cr_attendance_records');
+  localStorage.removeItem('spiher_offline_sync_queue');
       }
     }
   } catch {
@@ -222,7 +266,7 @@ export async function resetDayCycle(classId?: ClassId): Promise<number> {
       if (classId) {
         q = q.eq('class_id', classId);
       } else {
-        q = q.neq('id', '00000000-0000-0000-0000-000000000000');
+        q = q.neq('date', '1900-01-01');
       }
       await q;
     } catch {
@@ -382,10 +426,12 @@ export async function importFullDatabaseBackup(jsonString: string): Promise<{ su
 export async function executeFullFactoryReset(): Promise<{ success: boolean; message: string }> {
   // Clear attendance
   localStorage.removeItem('smart_cr_attendance_records');
+  localStorage.removeItem('spiher_offline_sync_queue');
 
-  // Clear day cycles
+  // Clear day cycles and pending offline sync queue
   localStorage.removeItem('smart_cr_day_cycle_CSE-25');
   localStorage.removeItem('smart_cr_day_cycle_AIDS-25');
+  localStorage.removeItem('spiher_offline_sync_queue');
 
   // Restore master roster
   await restoreMasterRoster();
@@ -396,7 +442,7 @@ export async function executeFullFactoryReset(): Promise<{ success: boolean; mes
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await (supabase as any).from('attendance').delete().neq('attendance_id', '00000000-0000-0000-0000-000000000000');
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      await (supabase as any).from('day_cycle_log').delete().neq('id', '00000000-0000-0000-0000-000000000000');
+      await (supabase as any).from('day_cycle_log').delete().neq('date', '1900-01-01');
     } catch {
       // ignore
     }
@@ -417,6 +463,7 @@ export async function clearOldSemesterDataKeepStudents(): Promise<{
   message: string;
 }> {
   localStorage.removeItem('smart_cr_attendance_records');
+  localStorage.removeItem('spiher_offline_sync_queue');
   localStorage.removeItem('smart_cr_day_cycle_CSE-25');
   localStorage.removeItem('smart_cr_day_cycle_AIDS-25');
   localStorage.removeItem('smart_cr_timetable_CSE-25');

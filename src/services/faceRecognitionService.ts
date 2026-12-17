@@ -525,7 +525,7 @@ export async function saveStudentFaceEnrollment(
       try {
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const sb = supabase as any;
-        await sb.from('student_faces').upsert(
+        const { error } = await sb.from('student_faces').upsert(
           {
             student_id: enrollment.student_id,
             class_id: enrollment.class_id,
@@ -537,6 +537,9 @@ export async function saveStudentFaceEnrollment(
           },
           { onConflict: 'student_id' }
         );
+        if (error) {
+          console.warn('Supabase face enrollment upsert failed:', error.message);
+        }
       } catch (err) {
         console.warn('Supabase face enrollment upsert failed:', err);
       }

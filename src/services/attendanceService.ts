@@ -8,7 +8,14 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { AttendanceStatus, ClassId, PeriodNumber, StudentAttendanceSummary } from '../types';
 import { Student } from './studentService';
 import { getDayCycleForDate } from './dayCycleService';
-import { queueForSync } from './offlineSyncService';
+import {
+  queueForSync,
+  toSupabaseAttendanceRow,
+  clearOfflineQueue,
+  markCloudSyncSuccess,
+  markCloudSyncError,
+  isLikelyNetworkError,
+} from './offlineSyncService';
 
 export interface AttendanceItem {
   attendance_id?: string;
@@ -228,6 +235,59 @@ export async function savePeriodAttendance(
   return { savedCount: result.savedCount, markedAt: result.markedAt };
 }
 
+async function persistAttendanceToCloudAndLocal(
+  payload: AttendanceItem[],
+  filterLocal: (local: AttendanceItem[]) => AttendanceItem[],
+  fallbackNow: string
+): Promise<void> {
+  let supabaseSuccess = false;
+
+  if (isSupabaseConfigured() && typeof navigator !== 'undefined' && navigator.onLine) {
+    const { data: sessionData } = await supabase.auth.getSession();
+    if (!sessionData.session) {
+      const msg = 'Your login session is inactive. Please sign in again to sync attendance.';
+      markCloudSyncError(msg);
+      throw new Error(msg);
+    }
+
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const sb = supabase as any;
+      const cloudPayload = payload.map((item) => toSupabaseAttendanceRow(item, fallbackNow));
+
+      const { error } = await sb
+        .from('attendance')
+        .upsert(cloudPayload, { onConflict: 'student_id,date,period_number' });
+
+      if (error) {
+        if (!isLikelyNetworkError(error)) {
+          markCloudSyncError(error.message);
+          throw new Error(error.message);
+        }
+      } else {
+        supabaseSuccess = true;
+        markCloudSyncSuccess();
+      }
+    } catch (err) {
+      if (!isLikelyNetworkError(err)) {
+        const msg = err instanceof Error ? err.message : String(err);
+        markCloudSyncError(msg);
+        throw err instanceof Error ? err : new Error(msg);
+      }
+      // Network failure -> fallback to local storage and sync queue below
+    }
+  }
+
+  // Update local storage cache
+  const local = getLocalAttendance();
+  saveLocalAttendance([...filterLocal(local), ...payload]);
+
+  // Queue only when offline or on transport failure
+  if (!supabaseSuccess) {
+    queueForSync(payload);
+  }
+}
+
 /**
  * Save / Update attendance for multiple selected periods simultaneously.
  * Creates separate atomic records for each period to preserve database architecture.
@@ -297,40 +357,16 @@ export async function saveMultiplePeriodsAttendance(
     }
   }
 
-  let supabaseSuccess = false;
-
-  if (isSupabaseConfigured() && typeof navigator !== 'undefined' && navigator.onLine) {
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const sb = supabase as any;
-
-      const { error } = await sb
-        .from('attendance')
-        .upsert(payload, { onConflict: 'student_id,date,period_number' });
-
-      if (!error) {
-        supabaseSuccess = true;
-      }
-    } catch {
-      // Network failure -> fallback to local storage and sync queue below
-    }
-  }
-
-  // Update local storage
-  const local = getLocalAttendance();
   const periodSet = new Set(periodNumbers);
   const studentSet = new Set(studentMarks.map((m) => m.student_id));
-
-  const filtered = local.filter(
-    (r) => !(r.date === date && periodSet.has(r.period_number) && studentSet.has(r.student_id))
+  await persistAttendanceToCloudAndLocal(
+    payload,
+    (local) =>
+      local.filter(
+        (r) => !(r.date === date && periodSet.has(r.period_number) && studentSet.has(r.student_id))
+      ),
+    now
   );
-
-  saveLocalAttendance([...filtered, ...payload]);
-
-  // If not directly synced to Supabase (e.g. offline), queue for background auto-sync
-  if (!supabaseSuccess) {
-    queueForSync(payload);
-  }
 
   return { savedCount: payload.length, markedAt: now, periodsCount: periodNumbers.length };
 }
@@ -351,36 +387,12 @@ export async function saveRawAttendanceBatch(
     marked_at: r.marked_at || now,
   }));
 
-  let supabaseSuccess = false;
-
-  if (isSupabaseConfigured() && typeof navigator !== 'undefined' && navigator.onLine) {
-    try {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const sb = supabase as any;
-      const { error } = await sb
-        .from('attendance')
-        .upsert(payload, { onConflict: 'student_id,date,period_number' });
-
-      if (!error) {
-        supabaseSuccess = true;
-      }
-    } catch {
-      // Network failure -> fallback to local storage and sync queue below
-    }
-  }
-
-  // Update local storage
-  const local = getLocalAttendance();
   const keysToReplace = new Set(payload.map((r) => `${r.student_id}_${r.date}_${r.period_number}`));
-  const filtered = local.filter(
-    (r) => !keysToReplace.has(`${r.student_id}_${r.date}_${r.period_number}`)
+  await persistAttendanceToCloudAndLocal(
+    payload,
+    (local) => local.filter((r) => !keysToReplace.has(`${r.student_id}_${r.date}_${r.period_number}`)),
+    now
   );
-
-  saveLocalAttendance([...filtered, ...payload]);
-
-  if (!supabaseSuccess) {
-    queueForSync(payload);
-  }
 
   return { savedCount: payload.length, markedAt: now };
 }
@@ -563,17 +575,30 @@ export async function syncLocalAttendanceToCloud(): Promise<{ syncedCount: numbe
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const sb = supabase as any;
-    const { error } = await sb
-      .from('attendance')
-      .upsert(local, { onConflict: 'student_id,date,period_number' });
+    const now = new Date().toISOString();
+    const CHUNK_SIZE = 500;
 
-    if (error) {
-      return { syncedCount: 0, error: error.message };
+    for (let i = 0; i < local.length; i += CHUNK_SIZE) {
+      const chunk = local
+        .slice(i, i + CHUNK_SIZE)
+        .map((item) => toSupabaseAttendanceRow(item, now));
+      const { error } = await sb
+        .from('attendance')
+        .upsert(chunk, { onConflict: 'student_id,date,period_number' });
+
+      if (error) {
+        markCloudSyncError(error.message);
+        return { syncedCount: 0, error: error.message };
+      }
     }
 
+    clearOfflineQueue();
+    markCloudSyncSuccess();
     return { syncedCount: local.length };
   } catch (err) {
-    return { syncedCount: 0, error: String(err) };
+    const msg = err instanceof Error ? err.message : String(err);
+    markCloudSyncError(msg);
+    return { syncedCount: 0, error: msg };
   }
 }
 

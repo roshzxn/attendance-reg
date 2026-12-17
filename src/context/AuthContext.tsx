@@ -10,6 +10,7 @@ import {
   loginFaculty,
   logoutUser,
 } from '../services/authService';
+import { syncOfflineQueueNow } from '../services/offlineSyncService';
 
 export interface AuthContextValue {
   user: AuthUser | null;
@@ -147,6 +148,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setUser(null);
     await logoutUser();
   }, []);
+
+  // Flush any queued offline attendance rows as soon as an admin/CR session becomes active
+  useEffect(() => {
+    if (user && (user.role === 'admin' || user.role === 'cr')) {
+      void syncOfflineQueueNow();
+    }
+  }, [user?.id, user?.role]);
 
   const realIsAdmin = user?.role === 'admin';
 
