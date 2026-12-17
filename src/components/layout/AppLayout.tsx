@@ -2,6 +2,7 @@ import React from 'react';
 import { Outlet } from 'react-router-dom';
 import { Navbar } from './Navbar';
 import { APP_CONFIG } from '../../lib/constants';
+import { useApp } from '../../context/AppContext';
 import { ShieldCheck } from 'lucide-react';
 import { PageTransition } from './PageTransition';
 
@@ -13,8 +14,10 @@ interface AppLayoutProps {
 }
 
 export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
+  const { semesterSettings } = useApp();
+
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900 overflow-x-hidden">
+    <div className="min-h-screen flex flex-col text-slate-900 overflow-x-clip">
       <PWAInstallBanner />
       <Navbar />
 
@@ -26,7 +29,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
 
       <NetworkStatusBar />
 
-      <footer className="bg-white border-t border-slate-200 py-6 text-xs text-slate-500">
+      <footer className="bg-white/80 backdrop-blur-sm border-t border-slate-200/80 py-6 text-xs text-slate-500">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
@@ -35,7 +38,9 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
             </span>
           </div>
           <div className="flex items-center gap-3 text-slate-400 flex-wrap justify-center">
-            <span>{APP_CONFIG.semester}</span>
+            <span>{semesterSettings.semesterLabel}</span>
+            <span>•</span>
+            <span>{semesterSettings.classroom}</span>
             <span>•</span>
             <span>Rotating Day 1 → Day 6 Cycle</span>
           </div>

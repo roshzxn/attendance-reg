@@ -53,107 +53,52 @@ export const DAY_ORDERS: { dayNumber: DayNumber; label: string; shortLabel: stri
 ];
 
 /**
- * Master Day Order 1 - Day Order 6 Timetable Grid
- * Based on SPIHER Department of CSE Timetable (MAY 2026 - DEC 2026)
- * Year: II, Semester: III, Class Room: 245
+ * Legacy static Semester III timetable cleared for Semester IV.
+ * Timetable periods are managed dynamically via Admin -> Subjects & Timetable
+ * and stored in Supabase (`public.timetable`) with localStorage fallback.
  */
-export const MASTER_TIMETABLE: Record<DayNumber, Record<PeriodNumber, { subjectShort: string; isLab: boolean }>> = {
-  1: {
-    1: { subjectShort: 'DM', isLab: false },
-    2: { subjectShort: 'DAA LAB', isLab: true },
-    3: { subjectShort: 'DAA LAB', isLab: true },
-    4: { subjectShort: 'DAA LAB', isLab: true },
-    5: { subjectShort: 'DBMS', isLab: false },
-    6: { subjectShort: 'DAA', isLab: false },
-    7: { subjectShort: 'UHV', isLab: false },
-  },
-  2: {
-    1: { subjectShort: 'DAA', isLab: false },
-    2: { subjectShort: 'DM', isLab: false },
-    3: { subjectShort: 'OS', isLab: false },
-    4: { subjectShort: 'AI/CA', isLab: false },
-    5: { subjectShort: 'OS', isLab: false },
-    6: { subjectShort: 'DBMS', isLab: false },
-    7: { subjectShort: 'UHV', isLab: false },
-  },
-  3: {
-    1: { subjectShort: 'IOT', isLab: false },
-    2: { subjectShort: 'DBMS LAB', isLab: true },
-    3: { subjectShort: 'DBMS LAB', isLab: true },
-    4: { subjectShort: 'DBMS LAB', isLab: true },
-    5: { subjectShort: 'YOGA', isLab: false },
-    6: { subjectShort: 'COURSERA', isLab: false },
-    7: { subjectShort: 'PET', isLab: false },
-  },
-  4: {
-    1: { subjectShort: 'DAA', isLab: false },
-    2: { subjectShort: 'DBMS', isLab: false },
-    3: { subjectShort: 'DM', isLab: false },
-    4: { subjectShort: 'AI/CA', isLab: false },
-    5: { subjectShort: 'IOT', isLab: false },
-    6: { subjectShort: 'DM', isLab: false },
-    7: { subjectShort: 'DBMS', isLab: false },
-  },
-  5: {
-    1: { subjectShort: 'DAA', isLab: false },
-    2: { subjectShort: 'OS LAB', isLab: true },
-    3: { subjectShort: 'OS LAB', isLab: true },
-    4: { subjectShort: 'OS LAB', isLab: true },
-    5: { subjectShort: 'DM', isLab: false },
-    6: { subjectShort: 'IOT', isLab: false },
-    7: { subjectShort: 'AI/CA', isLab: false },
-  },
-  6: {
-    1: { subjectShort: 'OS', isLab: false },
-    2: { subjectShort: 'IOT', isLab: false },
-    3: { subjectShort: 'DAA', isLab: false },
-    4: { subjectShort: 'AI/CA', isLab: false },
-    5: { subjectShort: 'LIB', isLab: false },
-    6: { subjectShort: 'DBMS', isLab: false },
-    7: { subjectShort: 'OS', isLab: false },
-  },
-};
+export const MASTER_TIMETABLE: Partial<
+  Record<DayNumber, Partial<Record<PeriodNumber, { subjectShort: string; isLab: boolean }>>>
+> = {};
 
-/**
- * Returns the resolved subject for a given class, day, and period.
- * Handles AI vs CA branch differentiation.
- */
-export function getSubjectForSlot(day: DayNumber, period: PeriodNumber, classId: string): string {
-  const slot = MASTER_TIMETABLE[day]?.[period];
-  if (!slot) return 'FREE';
-  if (slot.subjectShort === 'AI/CA') {
-    return classId === 'AIDS-25' ? 'AI' : 'CA';
-  }
-  return slot.subjectShort;
+export interface TimetableSlotLike {
+  day_number: DayNumber | number;
+  period_number: PeriodNumber | number;
+  subject: string;
 }
 
 /**
- * Returns default master seed entries for a given class
+ * Resolves the subject assigned to a (day, period) slot from dynamic timetable entries.
+ * Returns 'UNASSIGNED' (or custom fallback) when no timetable has been configured yet.
  */
-export function getDefaultTimetableEntries(classId: string) {
-  const entries: Array<{
-    class_id: string;
-    day_number: DayNumber;
-    period_number: PeriodNumber;
-    subject: string;
-    start_time: string;
-    end_time: string;
-  }> = [];
-
-  const days: DayNumber[] = [1, 2, 3, 4, 5, 6];
-  for (const day of days) {
-    for (const timing of PERIOD_TIMINGS) {
-      const subject = getSubjectForSlot(day, timing.period, classId);
-      entries.push({
-        class_id: classId,
-        day_number: day,
-        period_number: timing.period,
-        subject,
-        start_time: `${timing.startTime}:00`,
-        end_time: `${timing.endTime}:00`,
-      });
+export function getSubjectForSlot(
+  day: DayNumber,
+  period: PeriodNumber,
+  _classId: string,
+  entries?: TimetableSlotLike[]
+): string {
+  if (entries && entries.length > 0) {
+    const matched = entries.find(
+      (e) => Number(e.day_number) === Number(day) && Number(e.period_number) === Number(period)
+    );
+    if (matched?.subject?.trim()) {
+      return matched.subject.trim();
     }
   }
+  const legacy = MASTER_TIMETABLE[day]?.[period];
+  return legacy?.subjectShort || `Period ${period}`;
+}
 
-  return entries;
+/**
+ * Returns an empty seed list by default; Semester IV slots are added via Admin UI.
+ */
+export function getDefaultTimetableEntries(_classId: string): Array<{
+  class_id: string;
+  day_number: DayNumber;
+  period_number: PeriodNumber;
+  subject: string;
+  start_time: string;
+  end_time: string;
+}> {
+  return [];
 }

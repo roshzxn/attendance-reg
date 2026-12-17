@@ -5,69 +5,55 @@ import { useApp } from '../context/AppContext';
 import { ClassId } from '../types';
 import { useStudents } from '../hooks/useStudents';
 import { RapidDayEntryWizard } from '../components/backlog/RapidDayEntryWizard';
+import {
+  getAcademicMonthsForSettings,
+  getDefaultMonthForSettings,
+} from '../services/semesterSettingsService';
+import { getMonthDateRange } from '../services/monthlyAttendanceService';
 import { CheckCircle2, Users, CalendarCheck2 } from 'lucide-react';
 import { cn } from '../lib/utils';
 import { NavLink } from 'react-router-dom';
 
-type RangePreset = 'july' | 'august' | 'september' | '2m-jul-aug' | '2m-aug-sep' | 'semester' | 'unlimited' | 'custom';
+type RangeMode = 'month' | 'semester' | 'unlimited' | 'custom';
 
 export const BacklogEntryPage: React.FC = () => {
-  const { selectedClass, setSelectedClassId } = useApp();
+  const { selectedClass, setSelectedClassId, semesterSettings } = useApp();
   const { students } = useStudents(selectedClass.id);
 
-  const [preset, setPreset] = useState<RangePreset>('july');
-  const [customStart, setCustomStart] = useState<string>('2026-06-01');
-  const [customEnd, setCustomEnd] = useState<string>('2027-05-31');
+  const academicMonths = useMemo(
+    () => getAcademicMonthsForSettings(semesterSettings),
+    [semesterSettings]
+  );
+
+  const [mode, setMode] = useState<RangeMode>('month');
+  const [selectedMonth, setSelectedMonth] = useState<string>(() =>
+    getDefaultMonthForSettings(semesterSettings)
+  );
+  const [customStart, setCustomStart] = useState<string>(semesterSettings.startDate);
+  const [customEnd, setCustomEnd] = useState<string>(semesterSettings.endDate);
 
   // Compute active date boundaries
   const { startDate, endDate } = useMemo(() => {
-    if (preset === 'july') {
+    if (mode === 'month') {
+      return getMonthDateRange(selectedMonth);
+    }
+    if (mode === 'semester') {
       return {
-        startDate: '2026-07-01',
-        endDate: '2026-07-31',
+        startDate: semesterSettings.startDate,
+        endDate: semesterSettings.endDate,
       };
     }
-    if (preset === 'august') {
-      return {
-        startDate: '2026-08-01',
-        endDate: '2026-08-31',
-      };
-    }
-    if (preset === 'september') {
-      return {
-        startDate: '2026-09-01',
-        endDate: '2026-09-30',
-      };
-    }
-    if (preset === '2m-jul-aug') {
-      return {
-        startDate: '2026-07-01',
-        endDate: '2026-08-31',
-      };
-    }
-    if (preset === '2m-aug-sep') {
-      return {
-        startDate: '2026-08-01',
-        endDate: '2026-09-30',
-      };
-    }
-    if (preset === 'semester') {
-      return {
-        startDate: '2026-07-01',
-        endDate: '2026-12-31',
-      };
-    }
-    if (preset === 'unlimited') {
+    if (mode === 'unlimited') {
       return {
         startDate: '2026-06-01',
-        endDate: '2027-05-31',
+        endDate: '2028-05-31',
       };
     }
     return {
       startDate: customStart,
       endDate: customEnd,
     };
-  }, [preset, customStart, customEnd]);
+  }, [mode, selectedMonth, semesterSettings, customStart, customEnd]);
 
   const activeStudents = useMemo(() => students.filter((s) => s.active !== false), [students]);
 
@@ -76,7 +62,7 @@ export const BacklogEntryPage: React.FC = () => {
       {/* ── Page Header ── */}
       <PageHeader
         title="Rapid Handwritten Attendance Backlog Wizard"
-        subtitle="Quickly enter 2 months of handwritten register notebooks into the database with automatic Day 1–6 cycle rotation, short roll-number matching, and default present status."
+        subtitle={`Quickly enter handwritten register notebooks into the database for ${semesterSettings.semesterLabel} with automatic Day 1–6 cycle rotation, short roll-number matching, and default present status.`}
         badge="CR & Admin Fast Entry"
       />
 
@@ -84,7 +70,6 @@ export const BacklogEntryPage: React.FC = () => {
       <Card className="border-slate-200 bg-white shadow-xs rounded-3xl">
         <CardContent className="p-4 sm:p-5 space-y-4">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-            
             {/* Class Switcher */}
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-xs font-bold text-slate-500">Target Class:</span>
@@ -105,98 +90,50 @@ export const BacklogEntryPage: React.FC = () => {
               ))}
             </div>
 
-            {/* Range Preset Selector */}
+            {/* Range Mode Selector */}
             <div className="flex items-center gap-1.5 p-1 bg-slate-100 rounded-2xl text-xs font-bold flex-wrap">
               <button
                 type="button"
-                onClick={() => setPreset('july')}
+                onClick={() => setMode('month')}
                 className={cn(
                   'py-1.5 px-3 rounded-xl transition-all cursor-pointer',
-                  preset === 'july'
+                  mode === 'month'
                     ? 'bg-white text-blue-700 shadow-2xs font-black'
                     : 'text-slate-600 hover:text-slate-900'
                 )}
               >
-                July 2026
+                By Month
               </button>
               <button
                 type="button"
-                onClick={() => setPreset('august')}
+                onClick={() => setMode('semester')}
                 className={cn(
                   'py-1.5 px-3 rounded-xl transition-all cursor-pointer',
-                  preset === 'august'
-                    ? 'bg-white text-blue-700 shadow-2xs font-black'
-                    : 'text-slate-600 hover:text-slate-900'
-                )}
-              >
-                August 2026
-              </button>
-              <button
-                type="button"
-                onClick={() => setPreset('september')}
-                className={cn(
-                  'py-1.5 px-3 rounded-xl transition-all cursor-pointer',
-                  preset === 'september'
-                    ? 'bg-white text-blue-700 shadow-2xs font-black'
-                    : 'text-slate-600 hover:text-slate-900'
-                )}
-              >
-                September 2026
-              </button>
-              <button
-                type="button"
-                onClick={() => setPreset('2m-jul-aug')}
-                className={cn(
-                  'py-1.5 px-3 rounded-xl transition-all cursor-pointer',
-                  preset === '2m-jul-aug'
-                    ? 'bg-white text-indigo-700 shadow-2xs font-black'
-                    : 'text-slate-600 hover:text-slate-900'
-                )}
-              >
-                Jul–Aug (2 Mo)
-              </button>
-              <button
-                type="button"
-                onClick={() => setPreset('2m-aug-sep')}
-                className={cn(
-                  'py-1.5 px-3 rounded-xl transition-all cursor-pointer',
-                  preset === '2m-aug-sep'
-                    ? 'bg-white text-indigo-700 shadow-2xs font-black'
-                    : 'text-slate-600 hover:text-slate-900'
-                )}
-              >
-                Aug–Sep (2 Mo)
-              </button>
-              <button
-                type="button"
-                onClick={() => setPreset('semester')}
-                className={cn(
-                  'py-1.5 px-3 rounded-xl transition-all cursor-pointer',
-                  preset === 'semester'
+                  mode === 'semester'
                     ? 'bg-white text-purple-700 shadow-2xs font-black'
                     : 'text-slate-600 hover:text-slate-900'
                 )}
               >
-                Full Semester
+                Full {semesterSettings.shortLabel}
               </button>
               <button
                 type="button"
-                onClick={() => setPreset('unlimited')}
+                onClick={() => setMode('unlimited')}
                 className={cn(
                   'py-1.5 px-3 rounded-xl transition-all cursor-pointer',
-                  preset === 'unlimited'
+                  mode === 'unlimited'
                     ? 'bg-white text-emerald-700 shadow-2xs font-black'
                     : 'text-slate-600 hover:text-slate-900'
                 )}
               >
-                🌟 Unlimited
+                All Time
               </button>
               <button
                 type="button"
-                onClick={() => setPreset('custom')}
+                onClick={() => setMode('custom')}
                 className={cn(
                   'py-1.5 px-3 rounded-xl transition-all cursor-pointer',
-                  preset === 'custom'
+                  mode === 'custom'
                     ? 'bg-white text-blue-700 shadow-2xs font-black'
                     : 'text-slate-600 hover:text-slate-900'
                 )}
@@ -206,8 +143,25 @@ export const BacklogEntryPage: React.FC = () => {
             </div>
           </div>
 
+          {mode === 'month' && (
+            <div className="pt-2 border-t border-slate-100 flex items-center gap-3 text-xs">
+              <span className="font-bold text-slate-500">Select Month:</span>
+              <select
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(e.target.value)}
+                className="px-3 py-1.5 bg-slate-50 border border-slate-300 rounded-xl font-bold text-xs text-slate-800"
+              >
+                {academicMonths.map((m) => (
+                  <option key={m.value} value={m.value}>
+                    {m.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
           {/* Custom Date Inputs if 'custom' selected */}
-          {preset === 'custom' && (
+          {mode === 'custom' && (
             <div className="pt-2 border-t border-slate-100 flex items-center gap-3 text-xs">
               <span className="font-bold text-slate-500">From:</span>
               <input

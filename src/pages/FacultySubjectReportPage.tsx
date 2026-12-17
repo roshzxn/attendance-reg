@@ -7,10 +7,13 @@ import { Button } from '../components/common/Button';
 import { useApp } from '../context/AppContext';
 import { useAuth } from '../context/AuthContext';
 import { ClassId } from '../types';
-import { ACADEMIC_MONTHS } from '../services/monthlyAttendanceService';
+import {
+  getAcademicMonthsForSettings,
+  getDefaultMonthForSettings,
+} from '../services/semesterSettingsService';
+import { useSubjects } from '../hooks/useSubjects';
 import {
   FacultySubjectReportData,
-  getAvailableSubjectsForClass,
   generateFacultySubjectReport,
   exportFacultySubjectExcel,
   exportFacultySubjectCSV,
@@ -36,36 +39,31 @@ type ViewDisplayMode = 'matrix' | 'summary' | 'sessions';
 type RangeMode = 'semester' | 'month' | 'custom';
 
 export const FacultySubjectReportPage: React.FC = () => {
-  const { selectedClass, setSelectedClassId } = useApp();
+  const { selectedClass, setSelectedClassId, semesterSettings } = useApp();
   const { user, isFaculty } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const urlSubjectParam = searchParams.get('subject');
 
+  const { subjects: classSubjects } = useSubjects(selectedClass.id);
+  const academicMonths = useMemo(
+    () => getAcademicMonthsForSettings(semesterSettings),
+    [semesterSettings]
+  );
+
   // Compute available subjects: if logged in as faculty, strictly filter to their assigned subjects
   const availableSubjects = useMemo(() => {
-    const list = getAvailableSubjectsForClass(selectedClass.id);
     if (isFaculty && user?.assignedSubjects && user.assignedSubjects.length > 0) {
       const allowed = new Set(user.assignedSubjects.map((s) => s.toUpperCase()));
-      const filtered = list.filter((s) => allowed.has(s.shortForm.toUpperCase()));
-      return filtered.length > 0 ? filtered : list;
+      const filtered = classSubjects.filter((s) => allowed.has(s.shortForm.toUpperCase()));
+      return filtered.length > 0 ? filtered : classSubjects;
     }
-    return list;
-  }, [selectedClass.id, isFaculty, user]);
+    return classSubjects;
+  }, [classSubjects, isFaculty, user]);
 
   const [selectedSubjectKey, setSelectedSubjectKey] = useState<string>(() => {
-    if (urlSubjectParam) {
-      const found = availableSubjects.find(
-        (s) => s.shortForm.toUpperCase() === urlSubjectParam.toUpperCase()
-      );
-      if (found) return found.shortForm;
-    }
-    if (isFaculty && user?.defaultSubject) {
-      const found = availableSubjects.find(
-        (s) => s.shortForm.toUpperCase() === user.defaultSubject!.toUpperCase()
-      );
-      if (found) return found.shortForm;
-    }
-    return availableSubjects[0]?.shortForm || 'OS';
+    if (urlSubjectParam) return urlSubjectParam.toUpperCase();
+    if (isFaculty && user?.defaultSubject) return user.defaultSubject.toUpperCase();
+    return '';
   });
 
   const handleSelectSubject = useCallback((subjKey: string) => {
@@ -73,9 +71,13 @@ export const FacultySubjectReportPage: React.FC = () => {
     setSearchParams({ subject: subjKey }, { replace: true });
   }, [setSearchParams]);
 
-  // Sync subject if class changes and current selectedSubjectKey is not in availableSubjects
+  // Sync subject if class or dynamic subjects list changes
   useEffect(() => {
-    if (!availableSubjects.some((s) => s.shortForm === selectedSubjectKey)) {
+    if (availableSubjects.length === 0) {
+      setSelectedSubjectKey('');
+      return;
+    }
+    if (!availableSubjects.some((s) => s.shortForm.toUpperCase() === selectedSubjectKey.toUpperCase())) {
       const fallback =
         (isFaculty &&
           user?.defaultSubject &&
@@ -83,17 +85,21 @@ export const FacultySubjectReportPage: React.FC = () => {
             (s) => s.shortForm.toUpperCase() === user.defaultSubject!.toUpperCase()
           )?.shortForm) ||
         availableSubjects[0]?.shortForm ||
-        'OS';
+        '';
       setSelectedSubjectKey(fallback);
-      setSearchParams({ subject: fallback }, { replace: true });
+      if (fallback) {
+        setSearchParams({ subject: fallback }, { replace: true });
+      }
     }
   }, [availableSubjects, selectedSubjectKey, isFaculty, user, setSearchParams]);
 
   // Date Filters
   const [rangeMode, setRangeMode] = useState<RangeMode>('semester');
-  const [selectedMonth, setSelectedMonth] = useState<string>('2026-08');
-  const [customStartDate, setCustomStartDate] = useState<string>('2026-08-01');
-  const [customEndDate, setCustomEndDate] = useState<string>('2026-12-31');
+  const [selectedMonth, setSelectedMonth] = useState<string>(() =>
+    getDefaultMonthForSettings(semesterSettings)
+  );
+  const [customStartDate, setCustomStartDate] = useState<string>(semesterSettings.startDate);
+  const [customEndDate, setCustomEndDate] = useState<string>(semesterSettings.endDate);
 
   // Table Filters & Display
   const [defaulterFilter, setDefaulterFilter] = useState<'all' | 'eligible' | 'warning' | 'critical'>('all');
@@ -109,10 +115,14 @@ export const FacultySubjectReportPage: React.FC = () => {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const loadReport = useCallback(async () => {
+    if (!selectedSubjectKey) {
+      setReportData(null);
+      return;
+    }
     setLoading(true);
     try {
-      let startDate = '2026-07-01';
-      let endDate = '2026-12-31';
+      let startDate = semesterSettings.startDate;
+      let endDate = semesterSettings.endDate;
       let monthParam: string | undefined = undefined;
 
       if (rangeMode === 'month') {
@@ -122,8 +132,8 @@ export const FacultySubjectReportPage: React.FC = () => {
         endDate = customEndDate;
       } else {
         // semester preset
-        startDate = '2026-07-01';
-        endDate = '2026-12-31';
+        startDate = semesterSettings.startDate;
+        endDate = semesterSettings.endDate;
       }
 
       const data = await generateFacultySubjectReport(selectedClass.id, {
@@ -150,6 +160,7 @@ export const FacultySubjectReportPage: React.FC = () => {
     customEndDate,
     defaulterFilter,
     search,
+    semesterSettings,
   ]);
 
   useEffect(() => {
@@ -229,7 +240,7 @@ export const FacultySubjectReportPage: React.FC = () => {
             </div>
 
             <span className="text-[11px] font-mono text-amber-800 bg-white/80 border border-amber-200 px-2.5 py-1 rounded-xl font-bold self-start sm:self-auto">
-              Room 245 • Sem III
+              {semesterSettings.classroom} • {semesterSettings.shortLabel}
             </span>
           </CardContent>
         </Card>
@@ -246,36 +257,42 @@ export const FacultySubjectReportPage: React.FC = () => {
                 <span>Select Subject:</span>
               </label>
               <div className="flex items-center gap-2 flex-wrap">
-                {availableSubjects.map((subj) => {
-                  const isSelected = subj.shortForm === selectedSubjectKey;
-                  return (
-                    <button
-                      key={subj.shortForm}
-                      type="button"
-                      onClick={() => handleSelectSubject(subj.shortForm)}
-                      className={cn(
-                        'px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border',
-                        isSelected
-                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 hover:border-slate-300'
-                      )}
-                    >
-                      <span>{subj.shortForm}</span>
-                      {subj.isLab && (
-                        <span
-                          className={cn(
-                            'text-[9px] px-1 py-0.2 rounded font-black',
-                            isSelected
-                              ? 'bg-blue-800 text-blue-100'
-                              : 'bg-purple-100 text-purple-700'
-                          )}
-                        >
-                          LAB
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
+                {availableSubjects.length === 0 ? (
+                  <span className="text-xs text-slate-500 italic">
+                    No {semesterSettings.shortLabel} subjects configured yet. Add subjects in Admin → Subjects & Timetable.
+                  </span>
+                ) : (
+                  availableSubjects.map((subj) => {
+                    const isSelected = subj.shortForm === selectedSubjectKey;
+                    return (
+                      <button
+                        key={subj.shortForm}
+                        type="button"
+                        onClick={() => handleSelectSubject(subj.shortForm)}
+                        className={cn(
+                          'px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer border',
+                          isSelected
+                            ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 hover:border-slate-300'
+                        )}
+                      >
+                        <span>{subj.shortForm}</span>
+                        {subj.isLab && (
+                          <span
+                            className={cn(
+                              'text-[9px] px-1 py-0.2 rounded font-black',
+                              isSelected
+                                ? 'bg-blue-800 text-blue-100'
+                                : 'bg-purple-100 text-purple-700'
+                            )}
+                          >
+                            LAB
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })
+                )}
               </div>
             </div>
 
@@ -405,7 +422,7 @@ export const FacultySubjectReportPage: React.FC = () => {
                   onChange={(e) => setSelectedMonth(e.target.value)}
                   className="w-full text-xs font-bold text-slate-800 bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
                 >
-                  {ACADEMIC_MONTHS.map((m) => (
+                  {academicMonths.map((m) => (
                     <option key={m.value} value={m.value}>
                       {m.label}
                     </option>
@@ -433,7 +450,7 @@ export const FacultySubjectReportPage: React.FC = () => {
 
               {rangeMode === 'semester' && (
                 <div className="text-xs font-bold text-slate-700 bg-slate-50 border border-slate-200 px-3 py-2 rounded-xl">
-                  August 2026 – December 2026 (Sem III)
+                  {semesterSettings.startDate} to {semesterSettings.endDate} ({semesterSettings.shortLabel})
                 </div>
               )}
             </div>
@@ -672,7 +689,7 @@ export const FacultySubjectReportPage: React.FC = () => {
             ST. PETER'S INSTITUTE OF HIGHER EDUCATION AND RESEARCH
           </h1>
           <h2 className="text-xs font-bold uppercase tracking-wide mt-0.5">
-            Faculty Subject Period Attendance Register (Class Room 245)
+            Faculty Subject Period Attendance Register ({semesterSettings.classroom})
           </h2>
           <div className="flex items-center justify-between text-[11px] font-mono mt-2 pt-1 border-t border-slate-300">
             <span>
@@ -698,6 +715,20 @@ export const FacultySubjectReportPage: React.FC = () => {
             </span>
           </div>
         </div>
+      )}
+
+      {availableSubjects.length === 0 && !loading && (
+        <Card className="border-slate-200 bg-white shadow-xs rounded-2xl">
+          <CardContent className="p-8 text-center space-y-2">
+            <BookOpen className="w-8 h-8 text-slate-400 mx-auto" />
+            <h3 className="text-sm font-black text-slate-900">
+              No {semesterSettings.shortLabel} Subjects Configured Yet
+            </h3>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              Subject-wise attendance registers will appear here once {semesterSettings.shortLabel} subjects and timetable slots are added in <strong>Admin → Subjects &amp; Timetable</strong>.
+            </p>
+          </CardContent>
+        </Card>
       )}
 
       {/* ════════════════════════════════════════════════════════════════════════

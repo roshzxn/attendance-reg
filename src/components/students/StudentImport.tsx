@@ -4,6 +4,7 @@ import { parseAttendanceXlsx, ParseResult } from '../../lib/parseXlsx';
 import { importStudents, ImportResult } from '../../services/studentService';
 import { Badge } from '../common/Badge';
 import { Button } from '../common/Button';
+import { useToast } from '../../context/ToastContext';
 import { ClassId } from '../../types';
 import { cn } from '../../lib/utils';
 import { isSupabaseConfigured } from '../../lib/supabase';
@@ -16,6 +17,7 @@ type Step = 'upload' | 'preview' | 'importing' | 'done';
 
 export const StudentImport: React.FC<StudentImportProps> = ({ onImportComplete }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const toast = useToast();
   const [step, setStep] = useState<Step>('upload');
   const [parseResult, setParseResult] = useState<ParseResult | null>(null);
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
@@ -31,7 +33,7 @@ export const StudentImport: React.FC<StudentImportProps> = ({ onImportComplete }
       file.name.endsWith('.csv');
 
     if (!isExcelOrCsv) {
-      alert('Please upload an Excel file (.xlsx, .xls) or CSV file (.csv)');
+      toast.error('Please upload an Excel file (.xlsx, .xls) or CSV file (.csv)', 'Invalid File');
       return;
     }
     setFileName(file.name);
@@ -41,7 +43,7 @@ export const StudentImport: React.FC<StudentImportProps> = ({ onImportComplete }
       setParseResult(result);
       setStep('preview');
     } catch (err) {
-      alert(`Failed to parse file: ${String(err)}`);
+      toast.error(String(err), 'Failed to Parse File');
     } finally {
       setParsing(false);
     }

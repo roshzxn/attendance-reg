@@ -6,12 +6,14 @@
 
 import * as XLSX from 'xlsx';
 import { ClassId, PeriodNumber, AttendanceStatus } from '../types';
-import { SUBJECTS } from '../data/subjects';
 import { getSubjectForSlot, PERIOD_TIMINGS } from '../data/timetable';
 import { fetchStudents, Student } from './studentService';
 import { getAllDayCycleLogs, DayCycleEntry } from './dayCycleService';
 import { AttendanceItem } from './attendanceService';
 import { fetchDateRangeClassAttendance } from './monthlyAttendanceService';
+import { fetchTimetable } from './timetableService';
+import { fetchSubjects, getCachedSubjects } from './subjectService';
+import { getCachedSemesterSettings } from './semesterSettingsService';
 import { CLASSES } from '../data/classes';
 
 export interface SubjectOption {
@@ -75,14 +77,34 @@ export interface FacultyReportFilter {
 }
 
 /**
- * Get available subject list for a specific class
+ * Get available subject list for a specific class (from cached dynamic subjects)
  */
 export function getAvailableSubjectsForClass(classId: ClassId): SubjectOption[] {
-  return Object.values(SUBJECTS).filter((subj) => {
-    if (classId === 'CSE-25' && subj.shortForm === 'AI') return false;
-    if (classId === 'AIDS-25' && subj.shortForm === 'CA') return false;
-    return true;
-  });
+  return getCachedSubjects(classId).map((s) => ({
+    code: s.code,
+    shortForm: s.shortForm,
+    name: s.name,
+    facultyName: s.facultyName,
+    isLab: s.isLab,
+    hoursPerWeek: s.hoursPerWeek,
+  }));
+}
+
+/**
+ * Fetch available subject list for a specific class from Supabase / local cache
+ */
+export async function fetchAvailableSubjectsForClass(
+  classId: ClassId
+): Promise<SubjectOption[]> {
+  const list = await fetchSubjects(classId);
+  return list.map((s) => ({
+    code: s.code,
+    shortForm: s.shortForm,
+    name: s.name,
+    facultyName: s.facultyName,
+    isLab: s.isLab,
+    hoursPerWeek: s.hoursPerWeek,
+  }));
 }
 
 /**
@@ -93,20 +115,36 @@ export async function generateFacultySubjectReport(
   filters: FacultyReportFilter
 ): Promise<FacultySubjectReportData> {
   const targetSubjectKey = filters.subjectKey.toUpperCase().trim();
-  const subjectMeta = SUBJECTS[targetSubjectKey] || {
-    code: 'SPIHER-SUB',
-    shortForm: targetSubjectKey,
-    name: targetSubjectKey,
-    facultyName: 'Faculty In-Charge',
-    isLab: targetSubjectKey.includes('LAB'),
-    hoursPerWeek: '4',
-  };
+  const semesterSettings = getCachedSemesterSettings();
 
-  // 1. Fetch active students and day cycle logs concurrently
-  const [allStudents, dayLogs] = await Promise.all([
+  // 1. Fetch active students, day cycle logs, dynamic timetable, and subjects concurrently
+  const [allStudents, dayLogs, timetableRes, classSubjects] = await Promise.all([
     fetchStudents(classId),
     getAllDayCycleLogs(classId),
+    fetchTimetable(classId),
+    fetchSubjects(classId),
   ]);
+
+  const matchedSubject = classSubjects.find(
+    (s) => s.shortForm.toUpperCase() === targetSubjectKey
+  );
+  const subjectMeta: SubjectOption = matchedSubject
+    ? {
+        code: matchedSubject.code || 'SPIHER-SUB',
+        shortForm: matchedSubject.shortForm,
+        name: matchedSubject.name,
+        facultyName: matchedSubject.facultyName || 'Faculty In-Charge',
+        isLab: matchedSubject.isLab,
+        hoursPerWeek: matchedSubject.hoursPerWeek,
+      }
+    : {
+        code: 'SPIHER-SUB',
+        shortForm: targetSubjectKey || 'UNASSIGNED',
+        name: targetSubjectKey || 'Unassigned Subject',
+        facultyName: 'Faculty In-Charge',
+        isLab: targetSubjectKey.includes('LAB'),
+        hoursPerWeek: '4',
+      };
 
   const activeStudents = allStudents.filter((s) => s.active !== false);
   const studentMap = new Map<string, Student>();
@@ -121,8 +159,8 @@ export async function generateFacultySubjectReport(
   }
 
   // 2. Determine Date Filter Boundaries
-  let filterStart = filters.startDate || '2026-07-01';
-  let filterEnd = filters.endDate || '2026-12-31';
+  let filterStart = filters.startDate || semesterSettings.startDate;
+  let filterEnd = filters.endDate || semesterSettings.endDate;
   let dateLabel = `${filterStart} to ${filterEnd}`;
 
   if (filters.month && filters.month !== 'all') {
@@ -150,13 +188,19 @@ export async function generateFacultySubjectReport(
 
     const dayLog = dayLogMap.get(rec.date);
     const dayNum = dayLog?.day_number || 1;
-    const resolvedSubject = getSubjectForSlot(dayNum as any, rec.period_number, classId).toUpperCase();
+    const resolvedSubject = getSubjectForSlot(
+      dayNum as any,
+      rec.period_number,
+      classId,
+      timetableRes.data
+    ).toUpperCase();
 
     // Check if slot matches target subject
     const matches =
-      resolvedSubject === targetSubjectKey ||
-      (targetSubjectKey === 'CA' && resolvedSubject.includes('CA')) ||
-      (targetSubjectKey === 'AI' && resolvedSubject.includes('AI'));
+      Boolean(targetSubjectKey) &&
+      (resolvedSubject === targetSubjectKey ||
+        resolvedSubject === `${targetSubjectKey} ` ||
+        resolvedSubject.split('/').some((part) => part.trim() === targetSubjectKey));
 
     if (!matches) continue;
 
@@ -329,11 +373,15 @@ export function exportFacultySubjectExcel(data: FacultySubjectReportData): void 
   // ════════════════════════════════════════════════════════════════════════════
   const rows: (string | number | null)[][] = [];
 
+  const semesterSettings = getCachedSemesterSettings();
+
   // University Header Rows
   rows.push(["ST. PETER'S INSTITUTE OF HIGHER EDUCATION AND RESEARCH"]);
-  rows.push(['FACULTY SUBJECT PERIOD ATTENDANCE REGISTER (ROOM 245)']);
   rows.push([
-    `Class: ${data.classNameTitle} (${data.classId}) | Semester: III | Academic Year: 2026–2027`,
+    `FACULTY SUBJECT PERIOD ATTENDANCE REGISTER (${semesterSettings.classroom.toUpperCase()})`,
+  ]);
+  rows.push([
+    `Class: ${data.classNameTitle} (${data.classId}) | ${semesterSettings.semesterLabel}`,
   ]);
   rows.push([
     `Subject: ${data.subject.code} - ${data.subject.name} (${data.subject.shortForm}) | Faculty: ${data.subject.facultyName}`,

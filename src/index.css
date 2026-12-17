@@ -10,6 +10,10 @@
 
   body {
     @apply bg-slate-50 text-slate-900 antialiased font-sans;
+    background-image:
+      radial-gradient(at 0% 0%, rgba(59, 130, 246, 0.07) 0px, transparent 50%),
+      radial-gradient(at 100% 0%, rgba(99, 102, 241, 0.06) 0px, transparent 45%);
+    background-attachment: fixed;
     min-height: 100vh;
   }
 
@@ -48,8 +52,38 @@
   will-change: opacity, transform;
 }
 
+/* Lightweight modal & banner entrance utilities (compatible with Tailwind v3) */
+@keyframes uiEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(var(--ui-enter-y, 0px)) scale(var(--ui-enter-scale, 1));
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-in {
+  animation: uiEnter 180ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.fade-in {
+  --ui-enter-y: 0px;
+  --ui-enter-scale: 1;
+}
+
+.zoom-in-95 {
+  --ui-enter-scale: 0.95;
+}
+
+.slide-in-from-bottom-2 {
+  --ui-enter-y: 8px;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-page-enter {
+  .animate-page-enter,
+  .animate-in {
     animation: none !important;
     opacity: 1 !important;
     transform: none !important;
@@ -60,6 +94,7 @@
 @media print {
   body {
     background: white !important;
+    background-image: none !important;
     color: black !important;
     font-size: 10pt;
   }

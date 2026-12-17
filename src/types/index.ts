@@ -40,6 +40,22 @@ export interface Subject {
   isLab: boolean;
 }
 
+export interface SubjectRecord extends Subject {
+  subject_id: string;
+  class_id: ClassId;
+  facultyUsername?: string;
+  facultyPassword?: string;
+  created_at?: string;
+}
+
+export interface SemesterSettings {
+  semesterLabel: string;
+  shortLabel: string;
+  classroom: string;
+  startDate: string; // YYYY-MM-DD
+  endDate: string;   // YYYY-MM-DD
+}
+
 export interface PeriodTiming {
   period: PeriodNumber;
   startTime: string; // e.g. "08:30"

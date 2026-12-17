@@ -16,6 +16,7 @@ import { ClassId, AttendanceStatus } from '../types';
 import { fetchStudents } from './studentService';
 import { fetchDateRangeClassAttendance } from './monthlyAttendanceService';
 import { getAllDayCycleLogs, DayCycleEntry } from './dayCycleService';
+import { getCachedSemesterSettings } from './semesterSettingsService';
 import { CLASSES } from '../data/classes';
 
 export interface MatrixDateColumn {
@@ -205,8 +206,10 @@ export async function generateDateRangeMatrix(
 
   // Header Banner
   const classMeta = CLASSES[classId];
+  const semSettings = getCachedSemesterSettings();
   const degreeStr = classId === 'CSE-25' ? 'B.TECH (CSE)' : 'B.TECH (AIDS)';
-  const headerBanner = `${degreeStr} 2025-2029 | II YEAR | ${classMeta?.semester?.toUpperCase() || 'III SEM'}`;
+  const semStr = (semSettings.shortLabel || classMeta?.semester || 'SEM IV').toUpperCase();
+  const headerBanner = `${degreeStr} 2025-2029 | II YEAR | ${semStr}`;
 
   // Formulate Month / Date Range Label
   let monthLabel = customRangeLabel;

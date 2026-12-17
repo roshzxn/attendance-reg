@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContext';
 import { Badge } from '../components/common/Badge';
 import { StudentImport } from '../components/students/StudentImport';
 import { StudentTable } from '../components/students/StudentTable';
+import { SubjectManager } from '../components/timetable/SubjectManager';
 import { TimetableEditor } from '../components/timetable/TimetableEditor';
 import { HolidayLogManager } from '../components/daycycle/HolidayLogManager';
 import { AdminSettingsTab } from '../components/admin/AdminSettingsTab';
@@ -42,7 +43,7 @@ export const AdminPage: React.FC = () => {
 
   const tabs: { key: AdminTab; label: string; icon: React.ReactNode }[] = [
     { key: 'students', label: 'Classes & Students', icon: <Users className="w-4 h-4" /> },
-    { key: 'timetable', label: 'Timetable', icon: <Clock className="w-4 h-4" /> },
+    { key: 'timetable', label: 'Subjects & Timetable', icon: <Clock className="w-4 h-4" /> },
     { key: 'holidays', label: 'Holidays & Day-Cycle', icon: <Palmtree className="w-4 h-4" /> },
     { key: 'settings', label: 'Settings & System Reset', icon: <Sliders className="w-4 h-4" /> },
   ];
@@ -142,12 +143,18 @@ export const AdminPage: React.FC = () => {
         </div>
       )}
 
-      {/* ── TAB 2: TIMETABLE ── */}
+      {/* ── TAB 2: SUBJECTS & TIMETABLE ── */}
       {activeTab === 'timetable' && (
-        <TimetableEditor
-          classId={selectedClass.id}
-          classNameTitle={selectedClass.name}
-        />
+        <div className="space-y-6">
+          <SubjectManager
+            classId={selectedClass.id}
+            classNameTitle={selectedClass.name}
+          />
+          <TimetableEditor
+            classId={selectedClass.id}
+            classNameTitle={selectedClass.name}
+          />
+        </div>
       )}
 
       {/* ── TAB 3: HOLIDAYS & DAY-CYCLE LOG ── */}

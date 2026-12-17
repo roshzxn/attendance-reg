@@ -41,7 +41,7 @@ interface AttendancePageProps {
 }
 
 export const AttendancePage: React.FC<AttendancePageProps> = ({ initialView }) => {
-  const { selectedClass } = useApp();
+  const { selectedClass, semesterSettings } = useApp();
   const [searchParams] = useSearchParams();
   const tabParam = searchParams.get('tab') as ActiveViewMode | null;
 
@@ -131,7 +131,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({ initialView }) =
         const dbSlot = activeDayNumber
           ? timetableEntries.find((t) => t.day_number === activeDayNumber && t.period_number === p)
           : undefined;
-        const subj = dbSlot?.subject || (activeDayNumber ? getSubjectForSlot(activeDayNumber, p, selectedClass.id) : '');
+        const subj = dbSlot?.subject || (activeDayNumber ? getSubjectForSlot(activeDayNumber, p, selectedClass.id, timetableEntries) : '');
         return subj.toUpperCase().includes('LAB');
       });
     if (labPeriods.length > 0) {
@@ -146,7 +146,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({ initialView }) =
     const dbSlot = activeDayNumber
       ? timetableEntries.find((t) => t.day_number === activeDayNumber && t.period_number === p)
       : undefined;
-    const subj = dbSlot?.subject || (activeDayNumber ? getSubjectForSlot(activeDayNumber, p, selectedClass.id) : '');
+    const subj = dbSlot?.subject || (activeDayNumber ? getSubjectForSlot(activeDayNumber, p, selectedClass.id, timetableEntries) : '');
     const timing = dbSlot
       ? formatTimeRange12h(dbSlot.start_time, dbSlot.end_time)
       : PERIOD_TIMINGS.find((slot) => slot.period === p)?.label || '';
@@ -166,7 +166,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({ initialView }) =
     <div className="space-y-5 pb-12">
       <PageHeader
         title="Attendance Marking & Daily Reports"
-        subtitle="Fast, CR-optimized period attendance marking, WhatsApp reports, and period registers for Room 245."
+        subtitle={`Fast, CR-optimized period attendance marking, WhatsApp reports, and period registers for ${semesterSettings.classroom} (${semesterSettings.shortLabel}).`}
         badge="Daily Flow"
       />
 
@@ -425,14 +425,23 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({ initialView }) =
                 </div>
 
                 {/* 7 Period Cards with Checkbox Toggle Support */}
+                {timetableEntries.length === 0 && (
+                  <div className="mb-3 px-3 py-2 rounded-xl bg-blue-50/80 border border-blue-200/80 text-[11px] text-blue-900 flex items-center justify-between gap-2 flex-wrap">
+                    <span>
+                      <strong>No timetable set yet for {semesterSettings.shortLabel}:</strong> Mark attendance by period (P1–P7) now and assign subjects anytime later.
+                    </span>
+                  </div>
+                )}
                 <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
                   {PERIOD_TIMINGS.map((slot) => {
                     const dbSlot = timetableEntries.find(
                       (t) => t.day_number === activeDayNumber && t.period_number === slot.period
                     );
-                    const subject = dbSlot?.subject || getSubjectForSlot(activeDayNumber, slot.period, selectedClass.id);
+                    const rawSubject = dbSlot?.subject?.trim() || '';
+                    const isAssignedSlot = Boolean(rawSubject);
+                    const subjectLabel = isAssignedSlot ? rawSubject : 'General Period';
                     const isSelected = selectedPeriods.includes(slot.period);
-                    const isLab = subject.includes('LAB');
+                    const isLab = rawSubject.toUpperCase().includes('LAB');
                     const isRecorded = dailyOverview.completedPeriodNumbers.includes(slot.period);
                     const timeDisplay = dbSlot
                       ? formatTimeRange12h(dbSlot.start_time, dbSlot.end_time)
@@ -447,7 +456,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({ initialView }) =
                           'flex flex-col p-3 rounded-2xl border text-left transition-all duration-150 active:scale-98 relative select-none cursor-pointer',
                           isSelected
                             ? 'border-indigo-600 bg-indigo-50/90 ring-2 ring-indigo-500/40 shadow-sm'
-                            : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50/80'
+                            : 'border-slate-200/90 bg-white/90 hover:border-slate-300 hover:bg-slate-50/80'
                         )}
                       >
                         {/* Selected Check Indicator */}
@@ -470,14 +479,24 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({ initialView }) =
                                 LAB
                               </span>
                             )}
+                            {!isAssignedSlot && (
+                              <span className="text-[9px] px-1.5 py-0.2 bg-slate-100 text-slate-500 font-semibold rounded">
+                                Open
+                              </span>
+                            )}
                             {isRecorded && (
                               <span className="w-2 h-2 rounded-full bg-emerald-500" title="Recorded" />
                             )}
                           </div>
                         </div>
 
-                        <div className="text-sm font-black text-slate-900 truncate mt-0.5">
-                          {subject}
+                        <div
+                          className={cn(
+                            'text-sm font-black truncate mt-0.5',
+                            isAssignedSlot ? 'text-slate-900' : 'text-slate-600'
+                          )}
+                        >
+                          {subjectLabel}
                         </div>
                         <div className="text-[11px] text-slate-500 font-mono mt-1">
                           {timeDisplay}

@@ -24,6 +24,7 @@ import {
 import { Student } from '../../services/studentService';
 import { ClassId, AttendanceStatus } from '../../types';
 import { useFullReport } from '../../hooks/useFullReport';
+import { useToast } from '../../context/ToastContext';
 import { exportAttendanceToExcel, exportAttendanceToCSV } from '../../lib/exportUtils';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../common/Card';
 import { Badge } from '../common/Badge';
@@ -44,6 +45,7 @@ export const FullAttendanceReportView: React.FC<FullAttendanceReportViewProps> =
   onSelectStudent,
 }) => {
   const [exportFeedback, setExportFeedback] = useState<string | null>(null);
+  const toast = useToast();
 
   const {
     viewMode,
@@ -100,7 +102,7 @@ export const FullAttendanceReportView: React.FC<FullAttendanceReportViewProps> =
       setExportFeedback(`Exported Excel: ${allFilteredDetailedRecords.length} records, ${summaryRecords.length} students`);
       setTimeout(() => setExportFeedback(null), 4000);
     } catch (err) {
-      alert(`Export failed: ${String(err)}`);
+      toast.error(String(err), 'Export Failed');
     }
   };
 
@@ -110,7 +112,7 @@ export const FullAttendanceReportView: React.FC<FullAttendanceReportViewProps> =
       setExportFeedback(`Exported CSV: ${allFilteredDetailedRecords.length} records`);
       setTimeout(() => setExportFeedback(null), 4000);
     } catch (err) {
-      alert(`Export failed: ${String(err)}`);
+      toast.error(String(err), 'Export Failed');
     }
   };
 

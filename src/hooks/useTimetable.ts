@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
-import { DayNumber } from '../types';
+import { ClassId, DayNumber } from '../types';
 import {
   TimetableEntry,
   fetchTimetable,
   saveTimetableEntry,
   deleteTimetableEntry,
-  seedOfficialTimetable,
+  clearTimetable,
+  copyTimetableToClass,
 } from '../services/timetableService';
 
 export function useTimetable(classId: string, dayNumber?: DayNumber) {
@@ -38,12 +39,18 @@ export function useTimetable(classId: string, dayNumber?: DayNumber) {
   };
 
   const removeEntry = async (timetableId: string) => {
-    await deleteTimetableEntry(timetableId);
+    await deleteTimetableEntry(timetableId, classId);
     await load();
   };
 
-  const seedOfficial = async () => {
-    const res = await seedOfficialTimetable(classId);
+  const clearAll = async () => {
+    const res = await clearTimetable(classId);
+    await load();
+    return res;
+  };
+
+  const copyFromClass = async (fromClassId: ClassId) => {
+    const res = await copyTimetableToClass(fromClassId, classId as ClassId);
     await load();
     return res;
   };
@@ -56,6 +63,7 @@ export function useTimetable(classId: string, dayNumber?: DayNumber) {
     reload: load,
     saveEntry,
     removeEntry,
-    seedOfficial,
+    clearAll,
+    copyFromClass,
   };
 }

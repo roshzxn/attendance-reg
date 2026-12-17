@@ -455,3 +455,34 @@ export async function executeFullFactoryReset(): Promise<{ success: boolean; mes
     message: 'System has been restored to factory default state. All 60 master students restored, attendance wiped, and calendar reset.',
   };
 }
+
+/**
+ * Clear old semester operational data (attendance, day_cycle_log, timetable, holidays)
+ * while strictly keeping all student details, Face ID enrollments, and classes intact.
+ */
+export async function clearOldSemesterDataKeepStudents(): Promise<{
+  success: boolean;
+  message: string;
+}> {
+  localStorage.removeItem('smart_cr_attendance_records');
+  localStorage.removeItem('smart_cr_day_cycle_CSE-25');
+  localStorage.removeItem('smart_cr_day_cycle_AIDS-25');
+  localStorage.removeItem('smart_cr_timetable_CSE-25');
+  localStorage.removeItem('smart_cr_timetable_AIDS-25');
+  localStorage.removeItem('smart_cr_subjects_CSE-25');
+  localStorage.removeItem('smart_cr_subjects_AIDS-25');
+
+  if (isSupabaseConfigured()) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const sb = supabase as any;
+    await sb.from('attendance').delete().neq('attendance_id', '00000000-0000-0000-0000-000000000000');
+    await sb.from('day_cycle_log').delete().neq('date', '1900-01-01');
+    await sb.from('timetable').delete().in('class_id', ['CSE-25', 'AIDS-25']);
+    await sb.from('holidays').delete().neq('holiday_id', '00000000-0000-0000-0000-000000000000');
+  }
+
+  return {
+    success: true,
+    message: 'Cleared old attendance, day-cycle logs, timetable, and holidays. All student records and Face IDs were preserved.',
+  };
+}

@@ -18,6 +18,7 @@ import {
 import { Student } from '../../services/studentService';
 import { ClassId, AttendanceStatus, StudentFaceEnrollment } from '../../types';
 import { useStudentProfile } from '../../hooks/useStudentProfile';
+import { useApp } from '../../context/AppContext';
 import { Button } from '../common/Button';
 import { Badge } from '../common/Badge';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../common/Card';
@@ -36,6 +37,7 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
   classId,
   onBack,
 }) => {
+  const { semesterSettings } = useApp();
   const {
     history,
     filteredHistory,
@@ -44,6 +46,9 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
     availableMonths,
     availableSubjects,
     loading,
+    includePreviousSemesters,
+    setIncludePreviousSemesters,
+    hasPreviousSemesterRecords,
     monthFilter,
     setMonthFilter,
     startDate,
@@ -165,7 +170,20 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
                     <Camera className="w-3.5 h-3.5" />
                     <span>{enrolledFace ? 'Manage Face ID' : 'Register Face ID'}</span>
                   </button>
-                  <span className="text-slate-400">Room 245 • Semester III</span>
+                  <span className="text-slate-400">
+                    {semesterSettings.classroom} • {semesterSettings.shortLabel}
+                  </span>
+                  {(hasPreviousSemesterRecords || includePreviousSemesters) && (
+                    <button
+                      type="button"
+                      onClick={() => setIncludePreviousSemesters(!includePreviousSemesters)}
+                      className="text-[11px] font-bold px-2 py-0.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                    >
+                      {includePreviousSemesters
+                        ? `Showing All Semesters (Switch to ${semesterSettings.shortLabel} Only)`
+                        : 'Include Previous Semesters'}
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

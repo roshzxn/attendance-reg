@@ -16,6 +16,7 @@ import { Button } from '../common/Button';
 import { Badge } from '../common/Badge';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../common/Card';
 import { ConfirmDayChangeModal } from './ConfirmDayChangeModal';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 import { cn } from '../../lib/utils';
 
 interface HolidayLogManagerProps {
@@ -61,6 +62,8 @@ export const HolidayLogManager: React.FC<HolidayLogManagerProps> = ({
     notes?: string;
   } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [pendingDeleteLog, setPendingDeleteLog] = useState<DayCycleEntry | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const filteredLogs = logs.filter((log) => {
     const matchFilter =
@@ -123,12 +126,19 @@ export const HolidayLogManager: React.FC<HolidayLogManagerProps> = ({
     }
   };
 
-  const handleDelete = async (log: DayCycleEntry) => {
-    const desc = log.is_holiday ? `Holiday (${log.holiday_reason})` : `Day Order ${log.day_number}`;
-    if (!window.confirm(`Delete calendar log for ${formatDate(log.date)} (${desc})?`)) {
-      return;
+  const handleDelete = (log: DayCycleEntry) => {
+    setPendingDeleteLog(log);
+  };
+
+  const executeDeleteLog = async () => {
+    if (!pendingDeleteLog) return;
+    setDeleting(true);
+    try {
+      await onDeleteEntry(pendingDeleteLog.date);
+      setPendingDeleteLog(null);
+    } finally {
+      setDeleting(false);
     }
-    await onDeleteEntry(log.date);
   };
 
   const workingCount = logs.filter((l) => !l.is_holiday).length;
@@ -473,6 +483,24 @@ export const HolidayLogManager: React.FC<HolidayLogManagerProps> = ({
           isSaving={isSaving}
         />
       )}
+      {/* Delete Log Confirm Dialog */}
+      <ConfirmDialog
+        isOpen={Boolean(pendingDeleteLog)}
+        title="Delete Calendar Log"
+        message={
+          pendingDeleteLog
+            ? `Delete calendar log for ${formatDate(pendingDeleteLog.date)} (${
+                pendingDeleteLog.is_holiday
+                  ? `Holiday (${pendingDeleteLog.holiday_reason})`
+                  : `Day Order ${pendingDeleteLog.day_number}`
+              })?`
+            : ''
+        }
+        confirmLabel="Delete Log"
+        isLoading={deleting}
+        onConfirm={executeDeleteLog}
+        onCancel={() => setPendingDeleteLog(null)}
+      />
     </div>
   );
 };

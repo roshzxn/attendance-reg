@@ -14,6 +14,7 @@
   import { Student } from '../../services/studentService';
   import { DailyAttendanceOverview, AttendanceItem } from '../../services/attendanceService';
   import { getSubjectForSlot } from '../../data/timetable';
+  import { useTimetable } from '../../hooks/useTimetable';
   import { useToast } from '../../context/ToastContext';
   import { Button } from '../common/Button';
   import { Badge } from '../common/Badge';
@@ -56,6 +57,7 @@
     const [scope, setScope] = useState<ReportScope>('period');
     const [format, setFormat] = useState<ReportFormat>('standard');
     const [copied, setCopied] = useState(false);
+    const { entries: timetableEntries } = useTimetable(classId);
     const toast = useToast();
 
     useEffect(() => {
@@ -99,7 +101,7 @@
         map[p] = { presentList, absentList, odList, subject: subj };
       }
       return { map, completedPeriods };
-    }, [activeStudents, studentPeriodMarks, dailyOverview, dayOrderNumber, classId]);
+    }, [activeStudents, studentPeriodMarks, dailyOverview, dayOrderNumber, classId, timetableEntries]);
 
 
     // ── Period Calculations ──
@@ -165,7 +167,7 @@
 
         for (const p of completedPeriods) {
           const mark = marksObj[p];
-          const subj = dayOrderNumber ? getSubjectForSlot(dayOrderNumber as any, p, classId) : `Period ${p}`;
+          const subj = dayOrderNumber ? getSubjectForSlot(dayOrderNumber as any, p, classId, timetableEntries) : `Period ${p}`;
           if (mark === 'A') {
             absentPeriods.push({ period: p, subject: subj });
           } else if (mark === 'OD') {

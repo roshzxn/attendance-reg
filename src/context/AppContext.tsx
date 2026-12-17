@@ -1,11 +1,21 @@
-import React, { createContext, useContext, useState } from 'react';
-import { ClassId } from '../types';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
+import { ClassId, ClassInfo, SemesterSettings } from '../types';
 import { CLASSES } from '../data/classes';
+import {
+  getCachedSemesterSettings,
+  fetchSemesterSettings,
+  saveSemesterSettings,
+} from '../services/semesterSettingsService';
 
 interface AppContextType {
   selectedClassId: ClassId;
   setSelectedClassId: (id: ClassId) => void;
-  selectedClass: typeof CLASSES[ClassId];
+  selectedClass: ClassInfo;
+  semesterSettings: SemesterSettings;
+  updateSemesterSettings: (
+    next: SemesterSettings
+  ) => Promise<{ settings: SemesterSettings; syncedToCloud: boolean; warning?: string }>;
+  refreshSemesterSettings: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -21,12 +31,38 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return 'CSE-25';
   });
 
+  const [semesterSettings, setSemesterSettings] = useState<SemesterSettings>(() =>
+    getCachedSemesterSettings()
+  );
+
+  const refreshSemesterSettings = useCallback(async () => {
+    const latest = await fetchSemesterSettings();
+    setSemesterSettings(latest);
+  }, []);
+
+  useEffect(() => {
+    refreshSemesterSettings();
+  }, [refreshSemesterSettings]);
+
+  const updateSemesterSettings = useCallback(async (next: SemesterSettings) => {
+    const res = await saveSemesterSettings(next);
+    setSemesterSettings(res.settings);
+    return res;
+  }, []);
+
   const setSelectedClassId = (id: ClassId) => {
     setSelectedClassIdState(id);
     localStorage.setItem(CLASS_STORAGE_KEY, id);
   };
 
-  const selectedClass = CLASSES[selectedClassId] || CLASSES['CSE-25'];
+  const selectedClass = useMemo<ClassInfo>(() => {
+    const base = CLASSES[selectedClassId] || CLASSES['CSE-25'];
+    return {
+      ...base,
+      semester: semesterSettings.shortLabel || base.semester,
+      roomNumber: semesterSettings.classroom.replace(/^Room\s+/i, '') || base.roomNumber,
+    };
+  }, [selectedClassId, semesterSettings]);
 
   return (
     <AppContext.Provider
@@ -34,6 +70,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         selectedClassId,
         setSelectedClassId,
         selectedClass,
+        semesterSettings,
+        updateSemesterSettings,
+        refreshSemesterSettings,
       }}
     >
       {children}

@@ -11,6 +11,7 @@ import { getAllDayCycleLogs, DayCycleEntry } from './dayCycleService';
 import { fetchStudents, Student } from './studentService';
 import { AttendanceItem } from './attendanceService';
 import { getMonthDateRange } from './monthlyAttendanceService';
+import { fetchTimetable } from './timetableService';
 
 export interface FullReportRecord {
   attendance_id: string;
@@ -59,8 +60,12 @@ export async function generateFullAttendanceReport(
   summaryRecords: StudentAttendanceSummary[];
   stats: ReportOverviewStats;
 }> {
-  // 1. Fetch active students for this class
-  const classStudents = await fetchStudents(classId);
+  // 1 & 2. Fetch active students, day cycle logs, and timetable concurrently
+  const [classStudents, dayLogs, timetableRes] = await Promise.all([
+    fetchStudents(classId),
+    getAllDayCycleLogs(classId),
+    fetchTimetable(classId),
+  ]);
   const activeStudents = classStudents.filter((s) => s.active !== false);
   const studentMap = new Map<string, Student>();
   for (const s of activeStudents) {
@@ -68,8 +73,6 @@ export async function generateFullAttendanceReport(
   }
   const studentIds = Array.from(studentMap.keys());
 
-  // 2. Fetch day cycle logs for this class (for accurate Day Order mapping from day_cycle_log)
-  const dayLogs = await getAllDayCycleLogs(classId);
   const dayLogMap = new Map<string, DayCycleEntry>();
   for (const l of dayLogs) {
     dayLogMap.set(l.date, l);
@@ -171,8 +174,13 @@ export async function generateFullAttendanceReport(
     const dayCycle = dayLogMap.get(r.date);
     const dayNum = dayCycle?.day_number || 1;
 
-    // Resolve Subject
-    const resolvedSubject = getSubjectForSlot(dayNum as any, r.period_number, classId);
+    // Resolve Subject from dynamic timetable
+    const resolvedSubject = getSubjectForSlot(
+      dayNum as any,
+      r.period_number,
+      classId,
+      timetableRes.data
+    );
 
     // Resolve Timing
     const timingSlot = PERIOD_TIMINGS.find((p) => p.period === r.period_number);

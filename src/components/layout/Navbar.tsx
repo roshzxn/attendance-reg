@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { ClassSelector } from '../common/ClassSelector';
 import { useAuth } from '../../context/AuthContext';
+import { useApp } from '../../context/AppContext';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { StaggeredMenu } from './StaggeredMenu';
 import { cn } from '../../lib/utils';
@@ -88,6 +89,7 @@ export const Navbar: React.FC = () => {
       ];
 
   // ── Branding Header inside the sliding panel ──────────────────────────────
+  const { semesterSettings } = useApp();
   const mobilePanelHeader = (
     <div className="flex flex-col gap-2.5 pb-4 mb-2 border-b border-slate-100">
       <div className="flex items-center gap-3">
@@ -96,7 +98,9 @@ export const Navbar: React.FC = () => {
         </div>
         <div>
           <div className="font-black text-base text-slate-900 tracking-tight">SPIHER CR Portal</div>
-          <div className="text-xs text-slate-400 font-medium">Room 245 • Year II / Sem III</div>
+          <div className="text-xs text-slate-400 font-medium">
+            {semesterSettings.classroom} • {semesterSettings.semesterLabel}
+          </div>
         </div>
       </div>
     </div>
@@ -177,7 +181,7 @@ export const Navbar: React.FC = () => {
                     </span>
                   </div>
                   <span className="text-[10px] text-slate-400 font-medium hidden sm:inline leading-none">
-                    Room 245 • CSE
+                    {semesterSettings.classroom} • {semesterSettings.shortLabel}
                   </span>
                 </div>
               </NavLink>
@@ -317,8 +321,8 @@ export const Navbar: React.FC = () => {
               </nav>
             )}
 
-            {/* ── Right Section (Desktop) ── */}
-            <div className="hidden md:flex items-center gap-2.5 shrink-0">
+            {/* ── Right Section (Desktop & Tablet) ── */}
+            <div className="hidden md:flex items-center gap-2.5 shrink-0 md:pr-24 lg:pr-0">
               {isLoginPage ? (
                 <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700">
                   <Shield className="w-4 h-4 text-blue-600" />
@@ -395,7 +399,7 @@ export const Navbar: React.FC = () => {
             </div>
 
             {/* ── Mobile Right Header Area ── */}
-            <div className="flex md:hidden items-center gap-2 pr-14">
+            <div className="flex md:hidden items-center gap-2 pr-20">
               {isLoginPage && (
                 <div className="flex items-center gap-1.5 px-2.5 py-1 bg-slate-100 border border-slate-200 rounded-lg text-[10px] font-bold text-slate-700">
                   <Shield className="w-3.5 h-3.5 text-blue-600" />
@@ -408,11 +412,11 @@ export const Navbar: React.FC = () => {
       </header>
 
       {/* ════════════════════════════════════════════════════════════════════
-          MOBILE STAGGERED MENU OVERLAY
-          Hidden when on login page or unauthenticated
+          MOBILE & TABLET STAGGERED MENU OVERLAY
+          Hidden when on login page, unauthenticated, or full desktop (lg+)
          ════════════════════════════════════════════════════════════════════ */}
       {isAuthenticated && !isLoginPage && (
-        <div className="md:hidden">
+        <div className="lg:hidden">
           <StaggeredMenu
             position="right"
             items={mobileMenuItems}

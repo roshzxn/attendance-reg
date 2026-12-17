@@ -16,6 +16,7 @@ import {
 import { Student, StudentFaceEnrollment } from '../../types';
 import { Button } from '../common/Button';
 import { Badge } from '../common/Badge';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 import { cn } from '../../lib/utils';
 import {
   startCameraStream,
@@ -96,11 +97,13 @@ export const StudentFaceEnrollmentModal: React.FC<StudentFaceEnrollmentModalProp
     };
   }, [initCamera, stopCamera]);
 
+  const [confirmRemoveOpen, setConfirmRemoveOpen] = useState(false);
+
   // Capture Frame from Camera
   const handleSnapPhoto = () => {
     if (!videoRef.current || !isCameraActive) return;
     if (capturedImages.length >= 5) {
-      alert('Maximum 5 face references can be enrolled per student.');
+      setErrorMessage('Maximum 5 face references can be enrolled per student.');
       return;
     }
 
@@ -186,11 +189,12 @@ export const StudentFaceEnrollmentModal: React.FC<StudentFaceEnrollmentModalProp
   };
 
   // Delete Enrollment
-  const handleDeleteEnrollment = async () => {
-    if (!confirm(`Are you sure you want to remove face registration for ${student.name}?`)) {
-      return;
-    }
+  const handleDeleteEnrollment = () => {
+    setConfirmRemoveOpen(true);
+  };
 
+  const executeDeleteEnrollment = async () => {
+    setConfirmRemoveOpen(false);
     setIsSaving(true);
     try {
       await deleteStudentFaceEnrollment(student.student_id);
@@ -415,6 +419,16 @@ export const StudentFaceEnrollmentModal: React.FC<StudentFaceEnrollmentModalProp
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        isOpen={confirmRemoveOpen}
+        title="Remove Face Registration"
+        message={`Remove all saved Face ID samples for ${student.name} (${student.student_id})?`}
+        confirmLabel="Remove Face ID"
+        isLoading={isSaving}
+        onConfirm={executeDeleteEnrollment}
+        onCancel={() => setConfirmRemoveOpen(false)}
+      />
     </div>
   );
 };

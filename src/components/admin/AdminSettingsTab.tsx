@@ -22,8 +22,11 @@ import {
   Cpu,
   Sparkles,
   ShieldCheck,
+  GraduationCap,
+  Save,
 } from 'lucide-react';
-import { ClassId } from '../../types';
+import { ClassId, SemesterSettings } from '../../types';
+import { useApp } from '../../context/AppContext';
 import {
   verifyAdminPassword,
   getSystemDiagnostics,
@@ -36,6 +39,7 @@ import {
   exportFullDatabaseBackup,
   importFullDatabaseBackup,
   executeFullFactoryReset,
+  clearOldSemesterDataKeepStudents,
 } from '../../services/adminSettingsService';
 import { syncLocalAttendanceToCloud, getLocalAttendanceCount } from '../../services/attendanceService';
 import {
@@ -49,6 +53,7 @@ import { useToast } from '../../context/ToastContext';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../common/Card';
 import { Button } from '../common/Button';
 import { Badge } from '../common/Badge';
+import { ConfirmDialog } from '../common/ConfirmDialog';
 import { cn } from '../../lib/utils';
 
 interface AdminSettingsTabProps {
@@ -62,6 +67,33 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
 }) => {
   const toast = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { semesterSettings, updateSemesterSettings } = useApp();
+
+  // Editable Semester Settings State
+  const [semDraft, setSemDraft] = useState<SemesterSettings>(semesterSettings);
+  const [savingSem, setSavingSem] = useState<boolean>(false);
+
+  useEffect(() => {
+    setSemDraft(semesterSettings);
+  }, [semesterSettings]);
+
+  const handleSaveSemesterSettings = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSavingSem(true);
+    try {
+      const res = await updateSemesterSettings(semDraft);
+      if (res.warning) {
+        toast.warning(res.warning, 'Saved Locally');
+      } else {
+        toast.success('Semester settings updated across the portal.', 'Settings Saved');
+      }
+      if (onRefreshParent) onRefreshParent();
+    } catch (err) {
+      toast.error(String(err), 'Save Failed');
+    } finally {
+      setSavingSem(false);
+    }
+  };
 
   // Security Lock State
   const [isUnlocked, setIsUnlocked] = useState<boolean>(false);
@@ -79,6 +111,14 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
   // Factory Reset Confirmation Modal
   const [showFactoryModal, setShowFactoryModal] = useState<boolean>(false);
   const [factoryConfirmText, setFactoryConfirmText] = useState<string>('');
+  const [confirmAction, setConfirmAction] = useState<
+    | { type: 'passwords' }
+    | { type: 'reset_att'; classOnly: boolean }
+    | { type: 'reset_cycle' }
+    | { type: 'restore_master' }
+    | { type: 'clean_sem_keep_students' }
+    | null
+  >(null);
 
   // ML Face Recognition State
   const [mlUrlInput, setMlUrlInput] = useState<string>(getMlServerUrl());
@@ -212,58 +252,14 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
   };
 
   // 4. Reset Student Passwords
-  const handleResetPasswords = async () => {
-    if (!window.confirm('Reset all custom student passwords back to default (spiher@123)?')) return;
-    setActionLoading('passwords');
-    try {
-      const count = await resetAllStudentPasswords();
-      toast.success(`Reset ${count} custom student passwords back to spiher@123`, 'Passwords Reset');
-      loadDiagnostics();
-    } catch (err) {
-      toast.error(String(err), 'Operation Failed');
-    } finally {
-      setActionLoading(null);
-    }
-  };
+  const handleResetPasswords = () => setConfirmAction({ type: 'passwords' });
 
   // 5. Reset Attendance Records
-  const handleResetAttendance = async (classOnly: boolean) => {
-    const targetLabel = classOnly ? selectedClassId : 'ALL classes (CSE-25 and AIDS-25)';
-    if (!window.confirm(`⚠️ Are you sure you want to PERMANENTLY ERASE all attendance records for ${targetLabel}? This cannot be undone.`)) {
-      return;
-    }
-
-    setActionLoading('reset_att');
-    try {
-      const count = await resetAttendance(classOnly ? selectedClassId : undefined);
-      toast.success(`Erased ${count} attendance records for ${targetLabel}`, 'Attendance Cleared');
-      loadDiagnostics();
-      if (onRefreshParent) onRefreshParent();
-    } catch (err) {
-      toast.error(String(err), 'Reset Failed');
-    } finally {
-      setActionLoading(null);
-    }
-  };
+  const handleResetAttendance = (classOnly: boolean) =>
+    setConfirmAction({ type: 'reset_att', classOnly });
 
   // 6. Reset Day-Cycle Logs
-  const handleResetDayCycle = async () => {
-    if (!window.confirm(`⚠️ Reset Day-Cycle log and all holidays for ${selectedClassId}? Day orders will recalculate from Day 1.`)) {
-      return;
-    }
-
-    setActionLoading('reset_cycle');
-    try {
-      const count = await resetDayCycle(selectedClassId);
-      toast.success(`Reset ${count} calendar entries for ${selectedClassId}`, 'Calendar Reset');
-      loadDiagnostics();
-      if (onRefreshParent) onRefreshParent();
-    } catch (err) {
-      toast.error(String(err), 'Reset Failed');
-    } finally {
-      setActionLoading(null);
-    }
-  };
+  const handleResetDayCycle = () => setConfirmAction({ type: 'reset_cycle' });
 
   // Sync Local Records to Cloud
   const handleSyncToCloud = async () => {
@@ -287,19 +283,34 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
   };
 
   // 7. Restore Master Roster
-  const handleRestoreMaster = async () => {
-    if (!window.confirm(`Restore official SPIHER master student roster for ${selectedClassId}? Any newly added unverified students will be reset.`)) {
-      return;
-    }
+  const handleRestoreMaster = () => setConfirmAction({ type: 'restore_master' });
 
-    setActionLoading('restore_master');
+  const executeConfirmAction = async () => {
+    if (!confirmAction) return;
+    setActionLoading(confirmAction.type);
     try {
-      const count = await restoreMasterRoster(selectedClassId);
-      toast.success(`Restored master student roster (${count} students verified)`, 'Roster Restored');
+      if (confirmAction.type === 'passwords') {
+        const count = await resetAllStudentPasswords();
+        toast.success(`Reset ${count} custom student passwords back to spiher@123`, 'Passwords Reset');
+      } else if (confirmAction.type === 'reset_att') {
+        const targetLabel = confirmAction.classOnly ? selectedClassId : 'ALL classes (CSE-25 and AIDS-25)';
+        const count = await resetAttendance(confirmAction.classOnly ? selectedClassId : undefined);
+        toast.success(`Erased ${count} attendance records for ${targetLabel}`, 'Attendance Cleared');
+      } else if (confirmAction.type === 'reset_cycle') {
+        const count = await resetDayCycle(selectedClassId);
+        toast.success(`Reset ${count} calendar entries for ${selectedClassId}`, 'Calendar Reset');
+      } else if (confirmAction.type === 'restore_master') {
+        const count = await restoreMasterRoster(selectedClassId);
+        toast.success(`Restored master student roster (${count} students verified)`, 'Roster Restored');
+      } else if (confirmAction.type === 'clean_sem_keep_students') {
+        const res = await clearOldSemesterDataKeepStudents();
+        toast.success(res.message, 'Semester Data Cleared');
+      }
+      setConfirmAction(null);
       loadDiagnostics();
       if (onRefreshParent) onRefreshParent();
     } catch (err) {
-      toast.error(String(err), 'Restore Failed');
+      toast.error(String(err), 'Operation Failed');
     } finally {
       setActionLoading(null);
     }
@@ -512,6 +523,108 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
           ) : (
             <div className="py-6 text-center text-xs text-slate-400">Loading diagnostics…</div>
           )}
+        </CardContent>
+      </Card>
+
+      {/* ── Section 1.5: Semester & Classroom Configuration ── */}
+      <Card className="border-blue-200 bg-white shadow-xs">
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base flex items-center gap-2">
+            <GraduationCap className="w-4 h-4 text-blue-600" />
+            <span>Semester & Academic Configuration</span>
+          </CardTitle>
+          <CardDescription className="text-xs">
+            Configure the active semester name, classroom, and start/end dates. Cumulative attendance percentages and report defaults are scoped from the Semester Start Date.
+          </CardDescription>
+        </CardHeader>
+
+        <CardContent>
+          <form onSubmit={handleSaveSemesterSettings} className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1">
+                  Semester Full Title
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={semDraft.semesterLabel}
+                  onChange={(e) => setSemDraft({ ...semDraft, semesterLabel: e.target.value })}
+                  placeholder="Year II / Semester IV"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1">
+                  Short Badge Label
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={semDraft.shortLabel}
+                  onChange={(e) => setSemDraft({ ...semDraft, shortLabel: e.target.value })}
+                  placeholder="Sem IV"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1">
+                  Classroom / Venue
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={semDraft.classroom}
+                  onChange={(e) => setSemDraft({ ...semDraft, classroom: e.target.value })}
+                  placeholder="Room 245"
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-bold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1">
+                  Semester Start Date (Isolates Sem IV Attendance)
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={semDraft.startDate}
+                  onChange={(e) => setSemDraft({ ...semDraft, startDate: e.target.value })}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono font-bold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 uppercase tracking-wide mb-1">
+                  Semester End Date
+                </label>
+                <input
+                  type="date"
+                  required
+                  value={semDraft.endDate}
+                  onChange={(e) => setSemDraft({ ...semDraft, endDate: e.target.value })}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-xs font-mono font-bold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20"
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <Button
+                type="submit"
+                variant="primary"
+                size="sm"
+                isLoading={savingSem}
+                className="gap-1.5 text-xs font-bold rounded-xl"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>Save Semester Settings</span>
+              </Button>
+            </div>
+          </form>
         </CardContent>
       </Card>
 
@@ -877,6 +990,26 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
               </Button>
             </div>
           </div>
+
+          {/* Clean Old Semester Data (Keep Students) */}
+          <div className="p-4 bg-amber-50/70 border border-amber-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h4 className="text-xs font-black text-amber-950">Start Fresh Semester (Keep All Student Details)</h4>
+              <p className="text-[11px] text-amber-800 mt-0.5">
+                Wipes old attendance, day-cycle logs, timetable, and holidays across both classes while preserving all 60 student records and Face IDs.
+              </p>
+            </div>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setConfirmAction({ type: 'clean_sem_keep_students' })}
+              isLoading={actionLoading === 'clean_sem_keep_students'}
+              className="bg-white text-amber-900 border-amber-300 hover:bg-amber-100 font-bold text-xs gap-1.5 rounded-xl shrink-0 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Clear Old Data (Keep Students)</span>
+            </Button>
+          </div>
         </CardContent>
       </Card>
 
@@ -989,6 +1122,46 @@ export const AdminSettingsTab: React.FC<AdminSettingsTabProps> = ({
           </div>
         </div>
       )}
+
+      {/* Confirmation Dialog for Admin Actions */}
+      <ConfirmDialog
+        isOpen={Boolean(confirmAction)}
+        title={
+          confirmAction?.type === 'passwords'
+            ? 'Reset Student Passwords'
+            : confirmAction?.type === 'reset_att'
+            ? 'Erase Attendance Records'
+            : confirmAction?.type === 'reset_cycle'
+            ? 'Reset Day-Cycle & Holidays'
+            : confirmAction?.type === 'clean_sem_keep_students'
+            ? 'Clear Old Semester Data (Keep Students)'
+            : 'Restore Master Roster'
+        }
+        message={
+          confirmAction?.type === 'passwords'
+            ? 'Reset all custom student passwords back to default (spiher@123)?'
+            : confirmAction?.type === 'reset_att'
+            ? `Are you sure you want to permanently erase all attendance records for ${
+                confirmAction.classOnly ? selectedClassId : 'ALL classes (CSE-25 and AIDS-25)'
+              }? This cannot be undone.`
+            : confirmAction?.type === 'reset_cycle'
+            ? `Reset Day-Cycle log and all holidays for ${selectedClassId}? Day orders will recalculate from Day 1.`
+            : confirmAction?.type === 'clean_sem_keep_students'
+            ? 'Delete all old attendance records, day-cycle logs, timetable entries, and holidays while keeping all 60 student records and Face IDs intact?'
+            : `Restore official SPIHER master student roster for ${selectedClassId}? Any newly added unverified students will be reset.`
+        }
+        variant={confirmAction?.type === 'restore_master' ? 'primary' : 'danger'}
+        confirmLabel={
+          confirmAction?.type === 'passwords'
+            ? 'Reset Passwords'
+            : confirmAction?.type === 'restore_master'
+            ? 'Restore Roster'
+            : 'Confirm & Clear'
+        }
+        isLoading={Boolean(confirmAction && actionLoading === confirmAction.type)}
+        onConfirm={executeConfirmAction}
+        onCancel={() => setConfirmAction(null)}
+      />
     </div>
   );
 };

@@ -5,16 +5,11 @@ import {
   StudentProfileStats,
   fetchStudentHistory,
 } from '../services/studentAttendanceService';
+import { getCachedSemesterSettings } from '../services/semesterSettingsService';
 
 export function useStudentProfile(studentId: string | null, classId: ClassId) {
-  const [history, setHistory] = useState<StudentHistoryRecord[]>([]);
-  const [overallStats, setOverallStats] = useState<StudentProfileStats>({
-    workingHours: 0,
-    presentHours: 0,
-    odHours: 0,
-    absentHours: 0,
-    percentage: 100.0,
-  });
+  const [rawHistory, setRawHistory] = useState<StudentHistoryRecord[]>([]);
+  const [includePreviousSemesters, setIncludePreviousSemesters] = useState<boolean>(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,8 +26,7 @@ export function useStudentProfile(studentId: string | null, classId: ClassId) {
     setError(null);
     try {
       const res = await fetchStudentHistory(studentId, classId);
-      setHistory(res.history);
-      setOverallStats(res.stats);
+      setRawHistory(res.history);
     } catch (err) {
       setError(String(err));
     } finally {
@@ -43,6 +37,39 @@ export function useStudentProfile(studentId: string | null, classId: ClassId) {
   useEffect(() => {
     loadProfile();
   }, [loadProfile]);
+
+  const semesterStartDate = getCachedSemesterSettings().startDate;
+
+  // Isolate active semester records unless user explicitly enables previous semesters
+  const history = useMemo(() => {
+    if (includePreviousSemesters || !semesterStartDate) {
+      return rawHistory;
+    }
+    return rawHistory.filter((r) => r.date >= semesterStartDate);
+  }, [rawHistory, includePreviousSemesters, semesterStartDate]);
+
+  const overallStats = useMemo<StudentProfileStats>(() => {
+    let presentHours = 0;
+    let absentHours = 0;
+    let odHours = 0;
+    for (const r of history) {
+      if (r.status === 'P') presentHours++;
+      else if (r.status === 'A') absentHours++;
+      else if (r.status === 'OD') odHours++;
+    }
+    const workingHours = presentHours + absentHours + odHours;
+    const percentage =
+      workingHours > 0
+        ? Number((((presentHours + odHours) / workingHours) * 100).toFixed(1))
+        : 100.0;
+    return {
+      workingHours,
+      presentHours,
+      odHours,
+      absentHours,
+      percentage,
+    };
+  }, [history]);
 
   // Distinct Months list
   const availableMonths = useMemo(() => {
@@ -126,6 +153,9 @@ export function useStudentProfile(studentId: string | null, classId: ClassId) {
     availableSubjects,
     loading,
     error,
+    includePreviousSemesters,
+    setIncludePreviousSemesters,
+    hasPreviousSemesterRecords: rawHistory.length > history.length,
     monthFilter,
     setMonthFilter,
     startDate,

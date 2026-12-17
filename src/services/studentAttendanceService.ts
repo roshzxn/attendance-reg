@@ -7,6 +7,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { AttendanceStatus, ClassId, PeriodNumber } from '../types';
 import { getSubjectForSlot, PERIOD_TIMINGS } from '../data/timetable';
 import { getAllDayCycleLogs, DayCycleEntry } from './dayCycleService';
+import { fetchTimetable } from './timetableService';
 
 export interface StudentHistoryRecord {
   attendance_id: string;
@@ -37,8 +38,8 @@ export async function fetchStudentHistory(
   studentId: string,
   classId: ClassId
 ): Promise<{ history: StudentHistoryRecord[]; stats: StudentProfileStats }> {
-  // Fetch raw student records and day cycle logs concurrently
-  const [recordsResult, dayLogs] = await Promise.all([
+  // Fetch raw student records, day cycle logs, and timetable concurrently
+  const [recordsResult, dayLogs, timetableRes] = await Promise.all([
     (async () => {
       let records: Array<{
         attendance_id?: string;
@@ -84,6 +85,7 @@ export async function fetchStudentHistory(
       return records;
     })(),
     getAllDayCycleLogs(classId),
+    fetchTimetable(classId),
   ]);
 
   const rawRecords = recordsResult;
@@ -115,8 +117,13 @@ export async function fetchStudentHistory(
     const dayCycle = dayLogMap.get(r.date);
     const dayNum = dayCycle?.day_number || 1;
 
-    // Resolve Subject
-    const subject = getSubjectForSlot(dayNum as any, r.period_number, classId);
+    // Resolve Subject from dynamic timetable
+    const subject = getSubjectForSlot(
+      dayNum as any,
+      r.period_number,
+      classId,
+      timetableRes.data
+    );
 
     // Resolve Timing
     const timingSlot = PERIOD_TIMINGS.find((p) => p.period === r.period_number);

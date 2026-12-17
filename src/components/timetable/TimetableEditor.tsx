@@ -7,7 +7,7 @@ import {
   Trash2,
   Coffee,
   Utensils,
-  RotateCcw,
+  Copy,
   Info,
   ShieldCheck,
   AlertCircle,
@@ -15,13 +15,16 @@ import {
   Table as TableIcon,
 } from 'lucide-react';
 import { useTimetable } from '../../hooks/useTimetable';
+import { useSubjects } from '../../hooks/useSubjects';
+import { useApp } from '../../context/AppContext';
 import { TimetableEntry } from '../../services/timetableService';
-import { DayNumber } from '../../types';
-import { DAY_ORDERS, PERIOD_TIMINGS, BREAK_TIMINGS, MASTER_TIMETABLE } from '../../data/timetable';
-import { SUBJECTS } from '../../data/subjects';
+import { ClassId, DayNumber } from '../../types';
+import { DAY_ORDERS, PERIOD_TIMINGS, BREAK_TIMINGS } from '../../data/timetable';
 import { Button } from '../common/Button';
 import { Badge } from '../common/Badge';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../common/Card';
+import { ConfirmDialog } from '../common/ConfirmDialog';
+import { useToast } from '../../context/ToastContext';
 import { EditTimetableModal } from './EditTimetableModal';
 import { cn, formatTimeRange12h } from '../../lib/utils';
 
@@ -31,57 +34,73 @@ interface TimetableEditorProps {
 }
 
 export const TimetableEditor: React.FC<TimetableEditorProps> = ({ classId, classNameTitle }) => {
+  const toast = useToast();
+  const { semesterSettings } = useApp();
+  const siblingClassId: ClassId = classId === 'CSE-25' ? 'AIDS-25' : 'CSE-25';
+
   const [selectedDayNumber, setSelectedDayNumber] = useState<DayNumber>(1);
   const [viewMode, setViewMode] = useState<'day' | 'matrix'>('day');
   const [editingEntry, setEditingEntry] = useState<TimetableEntry | null>(null);
   const [isAddingNew, setIsAddingNew] = useState(false);
-  const [seeding, setSeeding] = useState(false);
-  const [seedSuccessMsg, setSeedSuccessMsg] = useState<string | null>(null);
+  const [actionBusy, setActionBusy] = useState(false);
+  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [confirmState, setConfirmState] = useState<
+    | { type: 'clear' }
+    | { type: 'copy' }
+    | { type: 'delete'; entry: TimetableEntry }
+    | null
+  >(null);
 
   const {
     entries,
     loading,
     error,
-    isLocalFallback,
     saveEntry,
     removeEntry,
-    seedOfficial,
+    clearAll,
+    copyFromClass,
   } = useTimetable(classId);
 
-  const handleSeedOfficial = async () => {
-    if (!window.confirm(`Reset ${classId} timetable to the official SPIHER May-Dec 2026 schedule (42 periods)?`)) {
-      return;
-    }
-    setSeeding(true);
-    setSeedSuccessMsg(null);
+  const { subjectsMap } = useSubjects(classId as ClassId);
+
+  const handleClearTimetable = () => setConfirmState({ type: 'clear' });
+  const handleCopyFromSibling = () => setConfirmState({ type: 'copy' });
+  const handleDelete = (entry: TimetableEntry) => setConfirmState({ type: 'delete', entry });
+
+  const executeConfirmedAction = async () => {
+    if (!confirmState) return;
+    setActionBusy(true);
+    setStatusMsg(null);
     try {
-      const res = await seedOfficial();
-      setSeedSuccessMsg(`Successfully synchronized ${res.count} periods to Supabase for ${classId}!`);
-      setTimeout(() => setSeedSuccessMsg(null), 5000);
+      if (confirmState.type === 'clear') {
+        const res = await clearAll();
+        setStatusMsg(`Cleared ${res.deletedCount} timetable entries for ${classId}.`);
+        toast.success(`Cleared ${res.deletedCount} timetable entries for ${classId}.`);
+      } else if (confirmState.type === 'copy') {
+        const res = await copyFromClass(siblingClassId);
+        if (res.copiedCount === 0) {
+          toast.info(`${siblingClassId} has no timetable periods configured yet.`);
+        } else {
+          setStatusMsg(`Copied ${res.copiedCount} timetable slots from ${siblingClassId} to ${classId}.`);
+          toast.success(`Copied ${res.copiedCount} slots from ${siblingClassId}.`);
+        }
+      } else if (confirmState.type === 'delete') {
+        await removeEntry(confirmState.entry.timetable_id);
+        toast.success(`Removed Period ${confirmState.entry.period_number} from Day Order ${confirmState.entry.day_number}.`);
+      }
+      setConfirmState(null);
+      setTimeout(() => setStatusMsg(null), 5000);
     } catch (err) {
-      alert(`Failed to seed timetable: ${String(err)}`);
+      toast.error(String(err), 'Timetable Action Failed');
     } finally {
-      setSeeding(false);
+      setActionBusy(false);
     }
   };
 
-  const handleDelete = async (entry: TimetableEntry) => {
-    if (!window.confirm(`Remove Period ${entry.period_number} (${entry.subject}) from Day Order ${entry.day_number}?`)) {
-      return;
-    }
-    try {
-      await removeEntry(entry.timetable_id);
-    } catch (err) {
-      alert(`Failed to delete entry: ${String(err)}`);
-    }
-  };
-
-  // Filter entries for the selected day
   const dayEntries = entries
     .filter((e) => e.day_number === selectedDayNumber)
     .sort((a, b) => a.period_number - b.period_number);
 
-  // Group entries for full matrix view
   const matrixByDay: Record<number, Record<number, TimetableEntry>> = {};
   for (const entry of entries) {
     if (!matrixByDay[entry.day_number]) matrixByDay[entry.day_number] = {};
@@ -105,7 +124,7 @@ export const TimetableEditor: React.FC<TimetableEditorProps> = ({ classId, class
                   setViewMode('day');
                 }}
                 className={cn(
-                  'px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all duration-150 whitespace-nowrap',
+                  'px-3.5 py-1.5 text-xs font-bold rounded-lg transition-all duration-150 whitespace-nowrap cursor-pointer',
                   isSelected
                     ? 'bg-blue-600 text-white shadow-sm ring-2 ring-blue-500/20'
                     : 'bg-white text-slate-600 border border-slate-200 hover:bg-slate-50 hover:text-slate-900'
@@ -120,7 +139,7 @@ export const TimetableEditor: React.FC<TimetableEditorProps> = ({ classId, class
             type="button"
             onClick={() => setViewMode('matrix')}
             className={cn(
-              'flex items-center gap-1 px-3 py-1.5 text-xs font-bold rounded-lg transition-all duration-150 whitespace-nowrap ml-1',
+              'flex items-center gap-1 px-3 py-1.5 text-xs font-bold rounded-lg transition-all duration-150 whitespace-nowrap ml-1 cursor-pointer',
               viewMode === 'matrix'
                 ? 'bg-indigo-600 text-white shadow-sm ring-2 ring-indigo-500/20'
                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'
@@ -146,42 +165,58 @@ export const TimetableEditor: React.FC<TimetableEditorProps> = ({ classId, class
           <Button
             variant="outline"
             size="sm"
-            onClick={handleSeedOfficial}
-            isLoading={seeding}
+            onClick={handleCopyFromSibling}
+            isLoading={actionBusy}
             className="gap-1.5 text-xs text-slate-700 bg-white shadow-xs hover:bg-blue-50 hover:text-blue-700"
-            title="Reset/Synchronize with official May-Dec 2026 timetable"
+            title={`Copy timetable from ${siblingClassId}`}
           >
-            <RotateCcw className="w-3.5 h-3.5 text-slate-500" />
-            <span>Sync Official Timetable</span>
+            <Copy className="w-3.5 h-3.5 text-slate-500" />
+            <span>Copy from {siblingClassId}</span>
           </Button>
+
+          {entries.length > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={handleClearTimetable}
+              isLoading={actionBusy}
+              className="gap-1.5 text-xs text-rose-700 border-rose-200 bg-white shadow-xs hover:bg-rose-50"
+              title="Clear all timetable periods for this class"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              <span>Clear Timetable</span>
+            </Button>
+          )}
         </div>
       </div>
 
-      {/* Fallback / Seed Notice */}
-      {isLocalFallback && (
-        <div className="flex items-center justify-between gap-3 p-3.5 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800">
-          <div className="flex items-center gap-2">
-            <Info className="w-4 h-4 text-amber-600 shrink-0" />
-            <span>
-              Displaying official master schedule in offline/preview mode. Click <strong>Sync Official Timetable</strong> to store these entries in Supabase.
-            </span>
+      {/* Empty Timetable Notice */}
+      {!loading && entries.length === 0 && (
+        <div className="flex items-center justify-between gap-3 p-4 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-900">
+          <div className="flex items-start gap-2.5">
+            <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-bold">No {semesterSettings.shortLabel} Timetable Configured Yet</p>
+              <p className="text-blue-800 mt-0.5">
+                Periods <strong>P1–P7</strong> are ready for daily attendance marking even without a timetable. Once your department releases the {semesterSettings.shortLabel} schedule, click <strong>Add Period</strong> (or click the pencil icon on any period row) to assign subjects.
+              </p>
+            </div>
           </div>
           <Button
             variant="primary"
             size="sm"
-            onClick={handleSeedOfficial}
-            isLoading={seeding}
-            className="text-xs shrink-0 py-1"
+            onClick={() => setIsAddingNew(true)}
+            className="text-xs shrink-0 py-1.5"
           >
-            Sync to DB
+            Assign Period
           </Button>
         </div>
       )}
 
-      {seedSuccessMsg && (
+      {statusMsg && (
         <div className="flex items-center gap-2 p-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs text-emerald-800 font-medium">
           <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-          <span>{seedSuccessMsg}</span>
+          <span>{statusMsg}</span>
         </div>
       )}
 
@@ -228,7 +263,7 @@ export const TimetableEditor: React.FC<TimetableEditorProps> = ({ classId, class
                   Day Order {selectedDayNumber} Schedule — {classNameTitle}
                 </CardTitle>
                 <CardDescription>
-                  Official period assignments mapped from Room 245 Department Timetable (12-hour AM/PM format).
+                  {semesterSettings.semesterLabel} • {semesterSettings.classroom} (12-hour AM/PM format).
                 </CardDescription>
               </div>
               <Badge variant={classId === 'CSE-25' ? 'info' : 'purple'} size="md">
@@ -253,15 +288,17 @@ export const TimetableEditor: React.FC<TimetableEditorProps> = ({ classId, class
                 <tbody className="divide-y divide-slate-100">
                   {PERIOD_TIMINGS.map((slot) => {
                     const entry = dayEntries.find((e) => e.period_number === slot.period);
-                    const rawSubject = entry?.subject ?? 'FREE';
-                    const isLab = rawSubject.includes('LAB');
-                    const subjectDetail = SUBJECTS[rawSubject];
-                    
+                    const rawSubject = entry?.subject?.trim() || '';
+                    const isAssigned = Boolean(rawSubject);
+                    const subjectDetail = rawSubject
+                      ? subjectsMap[rawSubject.toUpperCase()]
+                      : undefined;
+                    const isLab = subjectDetail?.isLab ?? rawSubject.includes('LAB');
+
                     const timeRangeDisplay = entry
                       ? formatTimeRange12h(entry.start_time, entry.end_time)
                       : slot.label;
 
-                    // Check for breaks after this period
                     const breakAfter = BREAK_TIMINGS.find((b) => b.afterPeriod === slot.period);
 
                     return (
@@ -280,27 +317,43 @@ export const TimetableEditor: React.FC<TimetableEditorProps> = ({ classId, class
                             </span>
                           </td>
                           <td className="py-3.5 px-4">
-                            <div className="font-bold text-slate-900 flex items-center gap-2">
-                              <span>{rawSubject}</span>
-                              {subjectDetail && (
-                                <span className="hidden sm:inline text-xs font-normal text-slate-500">
-                                  ({subjectDetail.name})
-                                </span>
-                              )}
-                            </div>
+                            {isAssigned ? (
+                              <div className="font-bold text-slate-900 flex items-center gap-2">
+                                <span>{rawSubject}</span>
+                                {subjectDetail && (
+                                  <span className="hidden sm:inline text-xs font-normal text-slate-500">
+                                    ({subjectDetail.name})
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-xs italic text-slate-400">
+                                Unassigned (Period {slot.period})
+                              </span>
+                            )}
                           </td>
                           <td className="py-3.5 px-4 text-xs text-slate-600 hidden md:table-cell">
                             {subjectDetail ? (
                               <div>
-                                <span className="font-medium text-slate-800">{subjectDetail.facultyName}</span>
-                                <span className="block text-[11px] font-mono text-slate-400">{subjectDetail.code}</span>
+                                <span className="font-medium text-slate-800">
+                                  {subjectDetail.facultyName || 'Faculty TBA'}
+                                </span>
+                                {subjectDetail.code && (
+                                  <span className="block text-[11px] font-mono text-slate-400">
+                                    {subjectDetail.code}
+                                  </span>
+                                )}
                               </div>
                             ) : (
-                              <span className="text-slate-400 italic">Class Advisor / Department</span>
+                              <span className="text-slate-400 italic">
+                                {isAssigned ? 'Custom / Unlinked Subject' : '—'}
+                              </span>
                             )}
                           </td>
                           <td className="py-3.5 px-4">
-                            {isLab ? (
+                            {!isAssigned ? (
+                              <Badge variant="default" size="sm">Unassigned</Badge>
+                            ) : isLab ? (
                               <Badge variant="purple" size="sm">Laboratory</Badge>
                             ) : (
                               <Badge variant="info" size="sm">Lecture</Badge>
@@ -310,7 +363,7 @@ export const TimetableEditor: React.FC<TimetableEditorProps> = ({ classId, class
                             <div className="flex items-center justify-end gap-1.5">
                               <button
                                 type="button"
-                                title="Edit period"
+                                title={isAssigned ? 'Edit period' : 'Assign subject to period'}
                                 onClick={() =>
                                   setEditingEntry(
                                     entry || {
@@ -318,22 +371,22 @@ export const TimetableEditor: React.FC<TimetableEditorProps> = ({ classId, class
                                       class_id: classId,
                                       day_number: selectedDayNumber,
                                       period_number: slot.period,
-                                      subject: rawSubject,
+                                      subject: '',
                                       start_time: slot.startTime,
                                       end_time: slot.endTime,
                                     }
                                   )
                                 }
-                                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors"
+                                className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
                               >
                                 <Pencil className="w-3.5 h-3.5" />
                               </button>
-                              {entry && !entry.timetable_id.startsWith('local-') && (
+                              {entry && (
                                 <button
                                   type="button"
                                   title="Delete period"
                                   onClick={() => handleDelete(entry)}
-                                  className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                                  className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
                                 </button>
@@ -386,7 +439,7 @@ export const TimetableEditor: React.FC<TimetableEditorProps> = ({ classId, class
                   Full Timetable Matrix (Day Order 1–6) — {classNameTitle}
                 </CardTitle>
                 <CardDescription>
-                  Comprehensive rotating timetable matrix with 12-hour AM/PM timings.
+                  {semesterSettings.semesterLabel} • {semesterSettings.classroom} (12-hour AM/PM timings).
                 </CardDescription>
               </div>
               <Badge variant={classId === 'CSE-25' ? 'info' : 'purple'} size="md">
@@ -446,50 +499,40 @@ export const TimetableEditor: React.FC<TimetableEditorProps> = ({ classId, class
                         {d.label}
                       </td>
 
-                      {/* Period 1 */}
                       <td className="py-3 px-2 border-r border-slate-200 font-semibold text-slate-800">
-                        {matrixByDay[d.dayNumber]?.[1]?.subject ?? MASTER_TIMETABLE[d.dayNumber]?.[1]?.subjectShort}
+                        {matrixByDay[d.dayNumber]?.[1]?.subject ?? <span className="text-slate-300">—</span>}
                       </td>
 
-                      {/* Period 2 */}
                       <td className="py-3 px-2 border-r border-slate-200 font-semibold text-slate-800">
-                        {matrixByDay[d.dayNumber]?.[2]?.subject ?? MASTER_TIMETABLE[d.dayNumber]?.[2]?.subjectShort}
+                        {matrixByDay[d.dayNumber]?.[2]?.subject ?? <span className="text-slate-300">—</span>}
                       </td>
 
-                      {/* Tea Break */}
                       <td className="py-3 px-1 border-r border-slate-200 bg-amber-50/60 text-amber-800 text-[10px] font-mono">
                         Break
                       </td>
 
-                      {/* Period 3 */}
                       <td className="py-3 px-2 border-r border-slate-200 font-semibold text-slate-800">
-                        {matrixByDay[d.dayNumber]?.[3]?.subject ?? MASTER_TIMETABLE[d.dayNumber]?.[3]?.subjectShort}
+                        {matrixByDay[d.dayNumber]?.[3]?.subject ?? <span className="text-slate-300">—</span>}
                       </td>
 
-                      {/* Period 4 */}
                       <td className="py-3 px-2 border-r border-slate-200 font-semibold text-slate-800">
-                        {matrixByDay[d.dayNumber]?.[4]?.subject ?? (classId === 'AIDS-25' ? 'AI' : 'CA')}
+                        {matrixByDay[d.dayNumber]?.[4]?.subject ?? <span className="text-slate-300">—</span>}
                       </td>
 
-                      {/* Lunch Break */}
                       <td className="py-3 px-1 border-r border-slate-200 bg-amber-50/60 text-amber-800 text-[10px] font-mono">
                         Break
                       </td>
 
-                      {/* Period 5 */}
                       <td className="py-3 px-2 border-r border-slate-200 font-semibold text-slate-800">
-                        {matrixByDay[d.dayNumber]?.[5]?.subject ?? MASTER_TIMETABLE[d.dayNumber]?.[5]?.subjectShort}
+                        {matrixByDay[d.dayNumber]?.[5]?.subject ?? <span className="text-slate-300">—</span>}
                       </td>
 
-                      {/* Period 6 */}
                       <td className="py-3 px-2 border-r border-slate-200 font-semibold text-slate-800">
-                        {matrixByDay[d.dayNumber]?.[6]?.subject ?? MASTER_TIMETABLE[d.dayNumber]?.[6]?.subjectShort}
+                        {matrixByDay[d.dayNumber]?.[6]?.subject ?? <span className="text-slate-300">—</span>}
                       </td>
 
-                      {/* Period 7 */}
                       <td className="py-3 px-2 font-semibold text-slate-800">
-                        {matrixByDay[d.dayNumber]?.[7]?.subject ??
-                          (d.dayNumber === 5 && classId === 'AIDS-25' ? 'AI' : MASTER_TIMETABLE[d.dayNumber]?.[7]?.subjectShort)}
+                        {matrixByDay[d.dayNumber]?.[7]?.subject ?? <span className="text-slate-300">—</span>}
                       </td>
                     </tr>
                   ))}
@@ -513,6 +556,38 @@ export const TimetableEditor: React.FC<TimetableEditorProps> = ({ classId, class
           }}
         />
       )}
+
+      {/* Confirmation Dialog */}
+      <ConfirmDialog
+        isOpen={Boolean(confirmState)}
+        title={
+          confirmState?.type === 'clear'
+            ? `Clear ${classId} Timetable`
+            : confirmState?.type === 'copy'
+            ? `Copy Timetable from ${siblingClassId}`
+            : 'Remove Period Assignment'
+        }
+        message={
+          confirmState?.type === 'clear'
+            ? `Clear all ${entries.length} timetable period assignments for ${classId}? You can re-add Semester IV periods anytime later.`
+            : confirmState?.type === 'copy'
+            ? `Copy all timetable slots from ${siblingClassId} into ${classId}? This will replace current slots in ${classId}.`
+            : confirmState?.type === 'delete'
+            ? `Remove Period ${confirmState.entry.period_number} (${confirmState.entry.subject}) from Day Order ${confirmState.entry.day_number}?`
+            : ''
+        }
+        variant={confirmState?.type === 'copy' ? 'primary' : 'danger'}
+        confirmLabel={
+          confirmState?.type === 'clear'
+            ? 'Clear Timetable'
+            : confirmState?.type === 'copy'
+            ? 'Copy Slots'
+            : 'Remove'
+        }
+        isLoading={actionBusy}
+        onConfirm={executeConfirmedAction}
+        onCancel={() => setConfirmState(null)}
+      />
     </div>
   );
 };

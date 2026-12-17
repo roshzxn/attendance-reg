@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { useAuth } from '../context/AuthContext';
+import { useApp } from '../context/AppContext';
 import { useStudentProfile } from '../hooks/useStudentProfile';
 import { MASTER_STUDENTS } from '../data/students';
 import { Badge } from '../components/common/Badge';
@@ -24,7 +25,7 @@ import {
   LayoutList,
   Table2,
 } from 'lucide-react';
-import { ACADEMIC_MONTHS } from '../services/monthlyAttendanceService';
+import { getAcademicMonthsForSettings } from '../services/semesterSettingsService';
 import { formatDate } from '../lib/utils';
 import { Student } from '../services/studentService';
 
@@ -119,6 +120,11 @@ function StatusPill({ status }: { status: 'P' | 'A' | 'OD' }) {
 
 export const StudentPortalPage: React.FC = () => {
   const { user } = useAuth();
+  const { semesterSettings } = useApp();
+  const academicMonths = useMemo(
+    () => getAcademicMonthsForSettings(semesterSettings),
+    [semesterSettings]
+  );
 
   // Resolve student object
   const currentStudent = useMemo<Student>(() => {
@@ -143,6 +149,9 @@ export const StudentPortalPage: React.FC = () => {
     filteredStats,
     availableSubjects,
     loading,
+    includePreviousSemesters,
+    setIncludePreviousSemesters,
+    hasPreviousSemesterRecords,
     monthFilter,
     setMonthFilter,
     subjectFilter,
@@ -200,12 +209,12 @@ export const StudentPortalPage: React.FC = () => {
     return Array.from(map.entries())
       .map(([ym, s]) => ({
         ym,
-        label: ACADEMIC_MONTHS.find((m) => m.value === ym)?.label || ym,
+        label: academicMonths.find((m) => m.value === ym)?.label || ym,
         ...s,
         pct: s.total > 0 ? +(((s.present + s.od) / s.total) * 100).toFixed(1) : 100,
       }))
       .sort((a, b) => a.ym.localeCompare(b.ym));
-  }, [filteredHistory]);
+  }, [filteredHistory, academicMonths]);
 
   // Stats (use overall unless a filter is active)
   const stats =
@@ -258,6 +267,9 @@ export const StudentPortalPage: React.FC = () => {
                   </span>
                   <span className="px-1.5 py-0.5 rounded bg-indigo-500/30 text-indigo-200 border border-indigo-400/20 text-[9px] font-black">
                     {currentStudent.class_id}
+                  </span>
+                  <span className="px-1.5 py-0.5 rounded bg-white/15 text-slate-200 border border-white/15 text-[9px] font-bold">
+                    {semesterSettings.shortLabel}
                   </span>
                 </div>
                 {/* Name */}
@@ -507,12 +519,23 @@ export const StudentPortalPage: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => { resetFilters(); setSearch(''); }}
-                    className="ml-auto flex items-center gap-1 text-[10px] font-bold text-slate-400 hover:text-rose-500 transition-colors"
+                    className="ml-auto flex items-center gap-1 text-[10px] font-bold text-slate-400 hover:text-rose-500 transition-colors cursor-pointer"
                   >
                     <RotateCcw className="w-3 h-3" />
                     Clear
                   </button>
                 </>
+              )}
+              {(hasPreviousSemesterRecords || includePreviousSemesters) && (
+                <button
+                  type="button"
+                  onClick={() => setIncludePreviousSemesters(!includePreviousSemesters)}
+                  className="ml-auto text-[10px] font-bold px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  {includePreviousSemesters
+                    ? `All Semesters (${semesterSettings.shortLabel} Only)`
+                    : 'Include Previous Semesters'}
+                </button>
               )}
             </div>
 
@@ -539,7 +562,7 @@ export const StudentPortalPage: React.FC = () => {
                   className="bg-white border border-slate-200 rounded-xl text-xs font-bold text-slate-800 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-400 cursor-pointer w-full"
                 >
                   <option value="all">All Months</option>
-                  {ACADEMIC_MONTHS.map((m) => (
+                  {academicMonths.map((m) => (
                     <option key={m.value} value={m.value}>{m.label}</option>
                   ))}
                 </select>
@@ -585,7 +608,7 @@ export const StudentPortalPage: React.FC = () => {
                     onClick={() => setMonthFilter('all')}
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 text-[9px] font-bold border border-blue-200 hover:bg-blue-200 transition-colors"
                   >
-                    📅 {ACADEMIC_MONTHS.find((m) => m.value === monthFilter)?.label || monthFilter}
+                    📅 {academicMonths.find((m) => m.value === monthFilter)?.label || monthFilter}
                     <X className="w-2.5 h-2.5" />
                   </button>
                 )}

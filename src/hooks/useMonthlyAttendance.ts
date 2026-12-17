@@ -2,18 +2,29 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { ClassId } from '../types';
 import { Student } from '../services/studentService';
 import {
-
   fetchMonthClassAttendance,
   computeMonthlyClassData,
-  ACADEMIC_MONTHS,
 } from '../services/monthlyAttendanceService';
+import {
+  getAcademicMonthsForSettings,
+  getCachedSemesterSettings,
+  getDefaultMonthForSettings,
+} from '../services/semesterSettingsService';
 
 export function useMonthlyAttendance(
   classId: ClassId,
   students: Student[],
-  defaultMonth = '2026-08'
+  defaultMonth?: string
 ) {
-  const [selectedMonth, setSelectedMonth] = useState<string>(defaultMonth);
+  const settings = getCachedSemesterSettings();
+  const academicMonths = useMemo(
+    () => getAcademicMonthsForSettings(settings),
+    [settings.startDate, settings.endDate]
+  );
+
+  const [selectedMonth, setSelectedMonth] = useState<string>(
+    () => defaultMonth || getDefaultMonthForSettings(settings)
+  );
   const [rawMonthRecords, setRawMonthRecords] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,9 +55,9 @@ export function useMonthlyAttendance(
 
   const currentMonthLabel = useMemo(() => {
     return (
-      ACADEMIC_MONTHS.find((m) => m.value === selectedMonth)?.label || selectedMonth
+      academicMonths.find((m) => m.value === selectedMonth)?.label || selectedMonth
     );
-  }, [selectedMonth]);
+  }, [academicMonths, selectedMonth]);
 
   return {
     selectedMonth,
@@ -54,7 +65,7 @@ export function useMonthlyAttendance(
     currentMonthLabel,
     monthlySummaries: summaries,
     monthlyOverview: overview,
-    academicMonths: ACADEMIC_MONTHS,
+    academicMonths,
     loading,
     error,
     reload: loadMonthData,

@@ -11,6 +11,7 @@ import { AuthUser, LoginResult } from '../types/auth';
 import { fetchStudents } from './studentService';
 import { MASTER_STUDENTS } from '../data/students';
 import { getFacultyByIdentifier } from '../data/faculty';
+import { fetchAllSubjects } from './subjectService';
 
 const AUTH_STORAGE_KEY = 'smart_cr_auth_user';
 const CUSTOM_PASSWORDS_KEY = 'smart_cr_custom_passwords';
@@ -357,12 +358,13 @@ export async function loginFaculty(
     return { success: false, error: 'Please enter your subject code or faculty email ID.' };
   }
 
-  // 1. Find matching faculty record
-  const faculty = getFacultyByIdentifier(cleanId);
+  // 1. Find matching faculty record from dynamic Semester IV subjects + General Faculty
+  const dynamicSubjects = await fetchAllSubjects();
+  const faculty = getFacultyByIdentifier(cleanId, dynamicSubjects);
   if (!faculty) {
     return {
       success: false,
-      error: `Unrecognized subject or faculty ID "${identifier}". Use your subject code (e.g. OS, DBMS, DAA, DM, IOT, CA, UHV) or email.`,
+      error: `Unrecognized subject or faculty ID "${identifier}". Use a configured subject code or "faculty" for Class Advisor access.`,
     };
   }
 

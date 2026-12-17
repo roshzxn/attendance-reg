@@ -1,10 +1,13 @@
 /**
  * Master Faculty Accounts Directory
- * SPIHER Year II / Semester III (Room 245) - B.Tech CSE & AI&DS
- * 
- * Each faculty member has dedicated subject-specific credentials with direct
- * auto-routing to their respective subject registers.
+ * SPIHER Year II / Semester IV - B.Tech CSE & AI&DS
+ *
+ * Legacy Semester III subject-specific faculty accounts have been cleared.
+ * Dynamic faculty accounts are generated from Admin-configured Semester IV subjects,
+ * while the Class Advisor / General Faculty account remains permanently available.
  */
+
+import { SubjectRecord } from '../types';
 
 export interface FacultyAccount {
   id: string;
@@ -15,116 +18,12 @@ export interface FacultyAccount {
   aliases: string[];
   email: string;
   defaultPassword: string;
-  assignedSubjects: string[]; // Short forms matching SUBJECTS key
+  assignedSubjects: string[]; // Short forms matching dynamic SubjectRecord.shortForm
   defaultSubject: string;     // Initial active subject
   badgeColor?: string;
 }
 
 export const MASTER_FACULTY_ACCOUNTS: FacultyAccount[] = [
-  {
-    id: 'faculty_dm',
-    name: 'Mrs. G. Tabassum Fathima',
-    department: 'Mathematics',
-    designation: 'AP / Maths',
-    username: 'dm',
-    aliases: ['faculty.dm', 'maths', 'tabassum'],
-    email: 'faculty.dm@spiher.ac.in',
-    defaultPassword: 'faculty@dm123',
-    assignedSubjects: ['DM'],
-    defaultSubject: 'DM',
-    badgeColor: 'blue',
-  },
-  {
-    id: 'faculty_os',
-    name: 'Ms. Jayageetha',
-    department: 'Information Technology',
-    designation: 'AP / IT',
-    username: 'os',
-    aliases: ['faculty.os', 'oslab', 'jayageetha'],
-    email: 'faculty.os@spiher.ac.in',
-    defaultPassword: 'faculty@os123',
-    assignedSubjects: ['OS', 'OS LAB'],
-    defaultSubject: 'OS',
-    badgeColor: 'indigo',
-  },
-  {
-    id: 'faculty_dbms',
-    name: 'Ms. Revathy',
-    department: 'Information Technology',
-    designation: 'AP / IT',
-    username: 'dbms',
-    aliases: ['faculty.dbms', 'dbmslab', 'revathy'],
-    email: 'faculty.dbms@spiher.ac.in',
-    defaultPassword: 'faculty@dbms123',
-    assignedSubjects: ['DBMS', 'DBMS LAB'],
-    defaultSubject: 'DBMS',
-    badgeColor: 'purple',
-  },
-  {
-    id: 'faculty_daa',
-    name: 'Mr. Balaji',
-    department: 'Artificial Intelligence & Data Science',
-    designation: 'AP / AI',
-    username: 'daa',
-    aliases: ['faculty.daa', 'daalab', 'balaji'],
-    email: 'faculty.daa@spiher.ac.in',
-    defaultPassword: 'faculty@daa123',
-    assignedSubjects: ['DAA', 'DAA LAB'],
-    defaultSubject: 'DAA',
-    badgeColor: 'amber',
-  },
-  {
-    id: 'faculty_iot',
-    name: 'Ms. Shanmuga Lakshmi',
-    department: 'Electronics & Communication Engineering',
-    designation: 'AP / ECE',
-    username: 'iot',
-    aliases: ['faculty.iot', 'ece', 'shanmuga'],
-    email: 'faculty.iot@spiher.ac.in',
-    defaultPassword: 'faculty@iot123',
-    assignedSubjects: ['IOT'],
-    defaultSubject: 'IOT',
-    badgeColor: 'emerald',
-  },
-  {
-    id: 'faculty_ca_ai',
-    name: 'Ms. Smirna',
-    department: 'Computer Science & Engineering',
-    designation: 'TA / CSE',
-    username: 'ca',
-    aliases: ['ai', 'faculty.ca', 'faculty.ai', 'smirna'],
-    email: 'faculty.ca@spiher.ac.in',
-    defaultPassword: 'faculty@ca123',
-    assignedSubjects: ['CA', 'AI'],
-    defaultSubject: 'CA',
-    badgeColor: 'cyan',
-  },
-  {
-    id: 'faculty_uhv',
-    name: 'Dr. B. S. Charulatha',
-    department: 'Artificial Intelligence & Data Science',
-    designation: 'HoD / AI',
-    username: 'uhv',
-    aliases: ['faculty.uhv', 'charulatha', 'hod.ai'],
-    email: 'faculty.uhv@spiher.ac.in',
-    defaultPassword: 'faculty@uhv123',
-    assignedSubjects: ['UHV'],
-    defaultSubject: 'UHV',
-    badgeColor: 'rose',
-  },
-  {
-    id: 'faculty_pe_yoga',
-    name: 'Physical Education & Yoga Dept',
-    department: 'Physical Education & Yoga',
-    designation: 'Physical Director / Yoga Master',
-    username: 'yoga',
-    aliases: ['pet', 'faculty.yoga', 'faculty.pet', 'pe'],
-    email: 'faculty.pe@spiher.ac.in',
-    defaultPassword: 'faculty@yoga123',
-    assignedSubjects: ['YOGA', 'PET'],
-    defaultSubject: 'YOGA',
-    badgeColor: 'teal',
-  },
   {
     id: 'faculty_general',
     name: 'Class Advisor / General Faculty',
@@ -134,20 +33,83 @@ export const MASTER_FACULTY_ACCOUNTS: FacultyAccount[] = [
     aliases: ['advisor', 'classadvisor', 'faculty@spiher.ac.in'],
     email: 'faculty@spiher.ac.in',
     defaultPassword: 'faculty@spiher2026',
-    assignedSubjects: ['DM', 'UHV', 'CA', 'AI', 'IOT', 'OS', 'OS LAB', 'DBMS', 'DBMS LAB', 'DAA', 'DAA LAB', 'YOGA', 'COURSERA', 'LIB', 'PET'],
-    defaultSubject: 'OS',
+    assignedSubjects: [],
+    defaultSubject: '',
     badgeColor: 'blue',
   },
 ];
 
 /**
- * Find a faculty account by username, alias, or email
+ * Build dynamic faculty accounts from configured Semester IV subjects.
+ * Groups multiple subjects (e.g. theory + lab) sharing the same faculty username or name.
  */
-export function getFacultyByIdentifier(identifier: string): FacultyAccount | undefined {
+export function buildDynamicFacultyAccounts(subjects: SubjectRecord[]): FacultyAccount[] {
+  const grouped = new Map<string, FacultyAccount>();
+
+  for (const subj of subjects) {
+    const shortUpper = subj.shortForm.trim().toUpperCase();
+    if (!shortUpper) continue;
+
+    const cleanUsername = (subj.facultyUsername || shortUpper)
+      .trim()
+      .toLowerCase()
+      .replace(/\s+/g, '');
+
+    const existing = grouped.get(cleanUsername);
+    if (existing) {
+      if (!existing.assignedSubjects.includes(shortUpper)) {
+        existing.assignedSubjects.push(shortUpper);
+      }
+      if (!existing.aliases.includes(shortUpper.toLowerCase())) {
+        existing.aliases.push(shortUpper.toLowerCase());
+      }
+      continue;
+    }
+
+    const displayName = subj.facultyName?.trim() || `${shortUpper} Faculty`;
+    grouped.set(cleanUsername, {
+      id: `faculty_${cleanUsername}`,
+      name: displayName,
+      department: 'CSE & AIDS Department',
+      designation: 'Subject Faculty',
+      username: cleanUsername,
+      aliases: [
+        shortUpper.toLowerCase(),
+        `faculty.${cleanUsername}`,
+        `${cleanUsername}@spiher.ac.in`,
+        `faculty.${cleanUsername}@spiher.ac.in`,
+      ],
+      email: `faculty.${cleanUsername}@spiher.ac.in`,
+      defaultPassword: subj.facultyPassword?.trim() || `faculty@${cleanUsername}123`,
+      assignedSubjects: [shortUpper],
+      defaultSubject: shortUpper,
+      badgeColor: subj.isLab ? 'purple' : 'amber',
+    });
+  }
+
+  // Merge configured subjects into general advisor account
+  const allShortForms = Array.from(new Set(subjects.map((s) => s.shortForm.trim().toUpperCase()).filter(Boolean)));
+  const general: FacultyAccount = {
+    ...MASTER_FACULTY_ACCOUNTS[0],
+    assignedSubjects: allShortForms,
+    defaultSubject: allShortForms[0] || '',
+  };
+
+  return [...Array.from(grouped.values()), general];
+}
+
+/**
+ * Find a faculty account by username, alias, email, or assigned subject
+ */
+export function getFacultyByIdentifier(
+  identifier: string,
+  dynamicSubjects: SubjectRecord[] = []
+): FacultyAccount | undefined {
   if (!identifier) return undefined;
   const clean = identifier.trim().toLowerCase();
+  const accounts = buildDynamicFacultyAccounts(dynamicSubjects);
 
-  return MASTER_FACULTY_ACCOUNTS.find(
+  return accounts.find(
     (f) =>
       f.username.toLowerCase() === clean ||
       f.email.toLowerCase() === clean ||
@@ -159,11 +121,15 @@ export function getFacultyByIdentifier(identifier: string): FacultyAccount | und
 /**
  * Find a faculty account by subject key
  */
-export function getFacultyBySubject(subjectKey: string): FacultyAccount | undefined {
+export function getFacultyBySubject(
+  subjectKey: string,
+  dynamicSubjects: SubjectRecord[] = []
+): FacultyAccount | undefined {
   if (!subjectKey) return undefined;
   const clean = subjectKey.trim().toUpperCase();
+  const accounts = buildDynamicFacultyAccounts(dynamicSubjects);
 
-  return MASTER_FACULTY_ACCOUNTS.find((f) =>
+  return accounts.find((f) =>
     f.assignedSubjects.some((s) => s.toUpperCase() === clean)
   );
 }

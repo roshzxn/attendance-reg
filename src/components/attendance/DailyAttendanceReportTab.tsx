@@ -17,6 +17,7 @@ import { ClassId, PeriodNumber, AttendanceStatus, StudentAttendanceSummary } fro
 import { Student } from '../../services/studentService';
 import { DailyAttendanceOverview, AttendanceItem } from '../../services/attendanceService';
 import { PERIOD_TIMINGS, getSubjectForSlot } from '../../data/timetable';
+import { useTimetable } from '../../hooks/useTimetable';
 import { useToast } from '../../context/ToastContext';
 import { Button } from '../common/Button';
 import { Badge } from '../common/Badge';
@@ -56,6 +57,7 @@ export const DailyAttendanceReportTab: React.FC<DailyAttendanceReportTabProps> =
   const [format, setFormat] = useState<ReportFormat>('standard');
   const [copied, setCopied] = useState(false);
   const [showPresenteesList, setShowPresenteesList] = useState(false);
+  const { entries: timetableEntries } = useTimetable(classId);
   const toast = useToast();
 
   useEffect(() => {
@@ -107,7 +109,7 @@ export const DailyAttendanceReportTab: React.FC<DailyAttendanceReportTabProps> =
       const periodNum = p as PeriodNumber;
       const timingSlot = PERIOD_TIMINGS.find((t) => t.period === periodNum);
       const timing = timingSlot ? timingSlot.label : `Period ${periodNum}`;
-      const subject = dayOrderNumber ? getSubjectForSlot(dayOrderNumber as any, periodNum, classId) : 'Subject';
+      const subject = dayOrderNumber ? getSubjectForSlot(dayOrderNumber as any, periodNum, classId, timetableEntries) : `Period ${periodNum}`;
 
       const presentList: Student[] = [];
       const absentList: Student[] = [];
@@ -141,7 +143,7 @@ export const DailyAttendanceReportTab: React.FC<DailyAttendanceReportTabProps> =
     }
 
     return map;
-  }, [activeStudents, studentPeriodMarks, dayOrderNumber, classId]);
+  }, [activeStudents, studentPeriodMarks, dayOrderNumber, classId, timetableEntries]);
 
   // Full day detailed student analysis
   const fullDayDetailedAnalysis = useMemo(() => {
@@ -173,7 +175,7 @@ export const DailyAttendanceReportTab: React.FC<DailyAttendanceReportTabProps> =
 
       for (const p of completedPeriods) {
         const mark = marksObj[p];
-        const subject = dayOrderNumber ? getSubjectForSlot(dayOrderNumber as any, p, classId) : `Period ${p}`;
+        const subject = dayOrderNumber ? getSubjectForSlot(dayOrderNumber as any, p, classId, timetableEntries) : `Period ${p}`;
         if (mark === 'A') {
           absentPeriods.push({ period: p, subject });
         } else if (mark === 'OD') {

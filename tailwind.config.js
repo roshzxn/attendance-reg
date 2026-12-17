@@ -21,6 +21,21 @@ export default {
           950: '#082849',
         },
       },
+      boxShadow: {
+        '2xs': '0 1px 1px 0 rgb(15 23 42 / 0.03)',
+        xs: '0 1px 2px 0 rgb(15 23 42 / 0.05)',
+        glass: '0 8px 30px -8px rgb(15 23 42 / 0.08), 0 1px 3px 0 rgb(15 23 42 / 0.04)',
+      },
+      backdropBlur: {
+        xs: '2px',
+      },
+      scale: {
+        98: '0.98',
+        102: '1.02',
+      },
+      spacing: {
+        0.2: '0.0625rem',
+      },
     },
   },
   plugins: [],

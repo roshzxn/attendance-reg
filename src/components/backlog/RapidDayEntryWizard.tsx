@@ -29,6 +29,7 @@ import {
 } from '../../services/backlogAttendanceService';
 import { getAllDayCycleLogs, DayCycleEntry } from '../../services/dayCycleService';
 import { getSubjectForSlot } from '../../data/timetable';
+import { useTimetable } from '../../hooks/useTimetable';
 import { Button } from '../common/Button';
 import { Badge } from '../common/Badge';
 import { Card, CardContent } from '../common/Card';
@@ -69,6 +70,7 @@ export const RapidDayEntryWizard: React.FC<RapidDayEntryWizardProps> = ({
   const [saving, setSaving] = useState<boolean>(false);
   const [progress, setProgress] = useState<MonthBacklogProgress | null>(null);
   const [dayLogs, setDayLogs] = useState<DayCycleEntry[]>([]);
+  const { entries: timetableEntries } = useTimetable(classId);
 
   const toast = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -694,7 +696,7 @@ export const RapidDayEntryWizard: React.FC<RapidDayEntryWizardProps> = ({
                       <div className="grid grid-cols-7 gap-1.5">
                         {ALL_7_PERIODS.map((p) => {
                           const isSelected = globalCustomPeriods.includes(p);
-                          const subjectName = getSubjectForSlot(dayOrderNumber, p, classId);
+                          const subjectName = getSubjectForSlot(dayOrderNumber, p, classId, timetableEntries);
 
                           return (
                             <button
@@ -885,7 +887,7 @@ export const RapidDayEntryWizard: React.FC<RapidDayEntryWizardProps> = ({
                             <div className="grid grid-cols-7 gap-1">
                               {ALL_7_PERIODS.map((p) => {
                                 const isPeriodActive = entry.customPeriods.includes(p);
-                                const subjectName = getSubjectForSlot(dayOrderNumber, p, classId);
+                                const subjectName = getSubjectForSlot(dayOrderNumber, p, classId, timetableEntries);
 
                                 return (
                                   <button

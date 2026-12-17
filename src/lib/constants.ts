@@ -1,8 +1,18 @@
+import { SemesterSettings } from '../types';
+
+export const DEFAULT_SEMESTER_SETTINGS: SemesterSettings = {
+  semesterLabel: 'Year II / Semester IV',
+  shortLabel: 'Sem IV',
+  classroom: 'Room 245',
+  startDate: '2026-12-17',
+  endDate: '2027-05-31',
+};
+
 export const APP_CONFIG = {
   appName: 'Smart CR Attendance',
   institution: 'SPIHER - Department of Computer Science & AI',
-  semester: 'Year II / Semester III (May 2026 - Dec 2026)',
-  classroom: 'Room 245',
+  semester: DEFAULT_SEMESTER_SETTINGS.semesterLabel,
+  classroom: DEFAULT_SEMESTER_SETTINGS.classroom,
   totalDaysInCycle: 6,
   totalPeriodsPerDay: 7,
   defaultClass: 'CSE-25' as const,

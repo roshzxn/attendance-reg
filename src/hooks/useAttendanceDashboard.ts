@@ -9,6 +9,7 @@ import {
   calculateStudentSummaries,
   DailyAttendanceOverview,
 } from '../services/attendanceService';
+import { getCachedSemesterSettings } from '../services/semesterSettingsService';
 
 export function useAttendanceDashboard(
   classId: ClassId,
@@ -57,9 +58,13 @@ export function useAttendanceDashboard(
     return calculateStudentSummaries(activeStudents, dateRecords);
   }, [activeStudents, dateRecords]);
 
-  // Cumulative student summary across all dates
+  // Cumulative student summary scoped to active semester startDate
   const cumulativeSummaries: StudentAttendanceSummary[] = useMemo(() => {
-    return calculateStudentSummaries(activeStudents, allClassRecords);
+    const { startDate } = getCachedSemesterSettings();
+    const semesterRecords = startDate
+      ? allClassRecords.filter((r) => r.date >= startDate)
+      : allClassRecords;
+    return calculateStudentSummaries(activeStudents, semesterRecords);
   }, [activeStudents, allClassRecords]);
 
   return {

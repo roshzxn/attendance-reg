@@ -20,6 +20,8 @@ import {
 import { Student } from '../../services/studentService';
 import { ClassId, StudentAttendanceSummary } from '../../types';
 import { useMonthlyAttendance } from '../../hooks/useMonthlyAttendance';
+import { useApp } from '../../context/AppContext';
+import { useToast } from '../../context/ToastContext';
 import { generateFullAttendanceReport } from '../../services/fullReportService';
 import { exportAttendanceToExcel, exportAttendanceToCSV } from '../../lib/exportUtils';
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '../common/Card';
@@ -50,6 +52,8 @@ export const MonthlyAttendanceView: React.FC<MonthlyAttendanceViewProps> = ({
   const [sortDir, setSortDir] = useState<SortDir>('asc');
   const [exporting, setExporting] = useState(false);
   const [exportFeedback, setExportFeedback] = useState<string | null>(null);
+  const { semesterSettings } = useApp();
+  const toast = useToast();
 
   const {
     selectedMonth,
@@ -59,7 +63,7 @@ export const MonthlyAttendanceView: React.FC<MonthlyAttendanceViewProps> = ({
     monthlyOverview,
     academicMonths,
     loading,
-  } = useMonthlyAttendance(classId, students, '2026-08');
+  } = useMonthlyAttendance(classId, students);
 
   // Map student info
   const studentMap = useMemo(() => {
@@ -123,7 +127,7 @@ export const MonthlyAttendanceView: React.FC<MonthlyAttendanceViewProps> = ({
       setExportFeedback(`Exported Excel for ${currentMonthLabel}`);
       setTimeout(() => setExportFeedback(null), 4000);
     } catch (err) {
-      alert(`Export failed: ${String(err)}`);
+      toast.error(String(err), 'Export Failed');
     } finally {
       setExporting(false);
     }
@@ -141,7 +145,7 @@ export const MonthlyAttendanceView: React.FC<MonthlyAttendanceViewProps> = ({
       setExportFeedback(`Exported CSV for ${currentMonthLabel}`);
       setTimeout(() => setExportFeedback(null), 4000);
     } catch (err) {
-      alert(`Export failed: ${String(err)}`);
+      toast.error(String(err), 'Export Failed');
     } finally {
       setExporting(false);
     }
@@ -208,7 +212,7 @@ export const MonthlyAttendanceView: React.FC<MonthlyAttendanceViewProps> = ({
                   </Badge>
                 </div>
                 <p className="text-xs text-slate-500 font-medium mt-0.5">
-                  {classNameTitle} • Semester III (May–Dec 2026)
+                  {classNameTitle} • {semesterSettings.semesterLabel}
                 </p>
               </div>
             </div>

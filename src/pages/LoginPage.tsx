@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { useApp } from '../context/AppContext';
 import { useToast } from '../context/ToastContext';
 import { Badge } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
@@ -19,7 +20,8 @@ import {
   School,
   Sparkles,
 } from 'lucide-react';
-import { MASTER_FACULTY_ACCOUNTS } from '../data/faculty';
+import { buildDynamicFacultyAccounts, FacultyAccount } from '../data/faculty';
+import { fetchAllSubjects } from '../services/subjectService';
 import { cn } from '../lib/utils';
 
 type LoginPortal = 'student' | 'cr' | 'faculty' | 'admin';
@@ -28,15 +30,36 @@ export const LoginPage: React.FC = () => {
   const [activePortal, setActivePortal] = useState<LoginPortal>('student');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+
+  const switchPortal = (portal: LoginPortal, defaultId = '') => {
+    if (portal === activePortal) return;
+    setActivePortal(portal);
+    setIdentifier(defaultId);
+    setPassword('');
+    setSelectedFacultySubject(null);
+    setErrorMsg(null);
+  };
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [selectedFacultySubject, setSelectedFacultySubject] = useState<string | null>(null);
+  const [facultyAccounts, setFacultyAccounts] = useState<FacultyAccount[]>([]);
 
   const { loginAsStudent, loginAsCR, loginAsFaculty, loginAsAdmin } = useAuth();
+  const { semesterSettings } = useApp();
   const toast = useToast();
   const navigate = useNavigate();
   const location = useLocation();
+
+  useEffect(() => {
+    fetchAllSubjects()
+      .then((subs) => {
+        setFacultyAccounts(buildDynamicFacultyAccounts(subs));
+      })
+      .catch(() => {
+        setFacultyAccounts(buildDynamicFacultyAccounts([]));
+      });
+  }, []);
 
   const fromPath = (location.state as any)?.from?.pathname;
 
@@ -79,9 +102,21 @@ export const LoginPage: React.FC = () => {
       } else if (activePortal === 'faculty') {
         const res = await loginAsFaculty(cleanId, cleanPass);
         if (res.success && res.user) {
-          const targetSubj = res.user.defaultSubject || (res.user.assignedSubjects && res.user.assignedSubjects[0]) || 'OS';
-          toast.success(`Welcome, ${res.user.name}! Routing to ${targetSubj} register…`, 'Faculty Login Verified');
-          navigate(`/faculty-report?subject=${encodeURIComponent(targetSubj)}`);
+          const targetSubj =
+            res.user.defaultSubject ||
+            (res.user.assignedSubjects && res.user.assignedSubjects[0]) ||
+            '';
+          toast.success(
+            targetSubj
+              ? `Welcome, ${res.user.name}! Routing to ${targetSubj} register…`
+              : `Welcome, ${res.user.name}!`,
+            'Faculty Login Verified'
+          );
+          navigate(
+            targetSubj
+              ? `/faculty-report?subject=${encodeURIComponent(targetSubj)}`
+              : '/faculty-report'
+          );
         } else {
           setErrorMsg(res.error || 'Faculty login failed. Please check your subject code or password.');
         }
@@ -101,16 +136,18 @@ export const LoginPage: React.FC = () => {
     }
   };
 
-  const handleSelectQuickSubject = (fac: typeof MASTER_FACULTY_ACCOUNTS[0]) => {
+  const handleSelectQuickSubject = (fac: FacultyAccount) => {
     setSelectedFacultySubject(fac.defaultSubject);
     setIdentifier(fac.username);
     setPassword('');
     setErrorMsg(null);
   };
 
+  const subjectFacultyChips = facultyAccounts.filter((f) => f.id !== 'faculty_general');
+
   return (
     <div className="min-h-[80vh] flex items-center justify-center py-6 px-3 sm:px-6">
-      <div className="max-w-md w-full bg-white rounded-3xl shadow-xl border border-slate-200/90 overflow-hidden p-6 sm:p-8 space-y-6">
+      <div className="max-w-md w-full bg-white/90 backdrop-blur-md rounded-3xl shadow-xl border border-slate-200/90 overflow-hidden p-6 sm:p-8 space-y-6">
         
         {/* College Brand Header */}
         <div className="text-center space-y-2">
@@ -121,7 +158,7 @@ export const LoginPage: React.FC = () => {
             SPIHER Attendance Portal
           </h1>
           <p className="text-xs text-slate-500 font-medium">
-            St. Peter's Institute of Higher Education and Research • Room 245
+            St. Peter's Institute of Higher Education and Research • {semesterSettings.classroom}
           </p>
         </div>
 
@@ -158,10 +195,7 @@ export const LoginPage: React.FC = () => {
             {/* 1. Student */}
             <button
               type="button"
-              onClick={() => {
-                setActivePortal('student');
-                setErrorMsg(null);
-              }}
+              onClick={() => switchPortal('student')}
               className={cn(
                 'py-2.5 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 select-none cursor-pointer',
                 activePortal === 'student'
@@ -176,10 +210,7 @@ export const LoginPage: React.FC = () => {
             {/* 2. CR */}
             <button
               type="button"
-              onClick={() => {
-                setActivePortal('cr');
-                setErrorMsg(null);
-              }}
+              onClick={() => switchPortal('cr')}
               className={cn(
                 'py-2.5 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 select-none cursor-pointer',
                 activePortal === 'cr'
@@ -191,16 +222,10 @@ export const LoginPage: React.FC = () => {
               <span>CR Daily</span>
             </button>
 
-            {/* 3. Faculty (NEW) */}
+            {/* 3. Faculty */}
             <button
               type="button"
-              onClick={() => {
-                setActivePortal('faculty');
-                setErrorMsg(null);
-                if (!identifier) {
-                  setIdentifier('os');
-                }
-              }}
+              onClick={() => switchPortal('faculty', subjectFacultyChips[0]?.username || 'faculty')}
               className={cn(
                 'py-2.5 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 select-none cursor-pointer',
                 activePortal === 'faculty'
@@ -215,10 +240,7 @@ export const LoginPage: React.FC = () => {
             {/* 4. Admin */}
             <button
               type="button"
-              onClick={() => {
-                setActivePortal('admin');
-                setErrorMsg(null);
-              }}
+              onClick={() => switchPortal('admin')}
               className={cn(
                 'py-2.5 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 select-none cursor-pointer',
                 activePortal === 'admin'
@@ -277,29 +299,36 @@ export const LoginPage: React.FC = () => {
                 </span>
                 <span className="text-[10px] text-amber-700 font-medium">Auto-fills login ID</span>
               </div>
-              <div className="grid grid-cols-4 gap-1.5">
-                {MASTER_FACULTY_ACCOUNTS.filter((f) => f.id !== 'faculty_general').map((fac) => {
-                  const isSelected =
-                    selectedFacultySubject === fac.defaultSubject ||
-                    identifier.toLowerCase() === fac.username.toLowerCase();
-                  return (
-                    <button
-                      key={fac.id}
-                      type="button"
-                      onClick={() => handleSelectQuickSubject(fac)}
-                      className={cn(
-                        'px-2 py-1.5 rounded-xl text-[11px] font-extrabold transition-all border text-center truncate cursor-pointer',
-                        isSelected
-                          ? 'bg-amber-600 text-white border-amber-700 shadow-2xs scale-102'
-                          : 'bg-white text-slate-700 border-amber-200/90 hover:bg-amber-100/60'
-                      )}
-                      title={`${fac.name} — ${fac.assignedSubjects.join(', ')}`}
-                    >
-                      {fac.defaultSubject}
-                    </button>
-                  );
-                })}
-              </div>
+              {subjectFacultyChips.length > 0 ? (
+                <div className="grid grid-cols-4 gap-1.5">
+                  {subjectFacultyChips.map((fac) => {
+                    const isSelected =
+                      selectedFacultySubject === fac.defaultSubject ||
+                      identifier.toLowerCase() === fac.username.toLowerCase();
+                    return (
+                      <button
+                        key={fac.id}
+                        type="button"
+                        onClick={() => handleSelectQuickSubject(fac)}
+                        className={cn(
+                          'px-2 py-1.5 rounded-xl text-[11px] font-extrabold transition-all border text-center truncate cursor-pointer',
+                          isSelected
+                            ? 'bg-amber-600 text-white border-amber-700 shadow-2xs scale-102'
+                            : 'bg-white text-slate-700 border-amber-200/90 hover:bg-amber-100/60'
+                        )}
+                        title={`${fac.name} — ${fac.assignedSubjects.join(', ')}`}
+                      >
+                        {fac.defaultSubject}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-[11px] text-amber-800 bg-white/70 border border-amber-200 rounded-xl px-2.5 py-2">
+                  No {semesterSettings.shortLabel} subjects configured yet. Sign in with{' '}
+                  <code className="font-mono font-bold">faculty</code> (Class Advisor) or add subjects in Admin → Subjects & Timetable.
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -339,7 +368,7 @@ export const LoginPage: React.FC = () => {
                     : activePortal === 'cr'
                     ? 'e.g. cr.cse25@spiher.ac.in'
                     : activePortal === 'faculty'
-                    ? 'e.g. os, dbms, dm, daa, iot, ca, uhv'
+                    ? 'e.g. faculty or configured subject code'
                     : 'e.g. admin@spiher.ac.in'
                 }
                 value={identifier}
@@ -412,7 +441,7 @@ export const LoginPage: React.FC = () => {
           </div>
 
           <span className="font-mono text-slate-400">
-            Room 245 • Sem III
+            {semesterSettings.classroom} • {semesterSettings.shortLabel}
           </span>
         </div>
 

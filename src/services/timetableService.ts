@@ -1,10 +1,10 @@
 /**
- * Timetable Service — Supabase CRUD and master timetable management
+ * Timetable Service — Supabase CRUD and local cache for Semester IV
+ * No hardcoded Semester III fallback; returns [] when timetable is not yet configured.
  */
 
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
-import { DayNumber, PeriodNumber } from '../types';
-import { getDefaultTimetableEntries } from '../data/timetable';
+import { ClassId, DayNumber, PeriodNumber } from '../types';
 
 export interface TimetableEntry {
   timetable_id: string;
@@ -16,10 +16,32 @@ export interface TimetableEntry {
   end_time: string;
 }
 
+const LOCAL_TIMETABLE_PREFIX = 'smart_cr_timetable_';
+
+function getLocalTimetable(classId: string): TimetableEntry[] {
+  try {
+    const raw = localStorage.getItem(`${LOCAL_TIMETABLE_PREFIX}${classId}`);
+    if (raw) {
+      const parsed = JSON.parse(raw) as TimetableEntry[];
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+function saveLocalTimetable(classId: string, entries: TimetableEntry[]): void {
+  try {
+    localStorage.setItem(`${LOCAL_TIMETABLE_PREFIX}${classId}`, JSON.stringify(entries));
+  } catch {
+    // ignore
+  }
+}
+
 /**
- * Fetch timetable from Supabase.
- * If Supabase is configured and has entries, returns them.
- * Otherwise returns the official master timetable entries as fallback.
+ * Fetch timetable from Supabase (with offline localStorage fallback).
+ * Returns [] cleanly when no timetable has been configured yet.
  */
 export async function fetchTimetable(
   classId: string,
@@ -40,33 +62,28 @@ export async function fetchTimetable(
       }
 
       const { data, error } = await query;
-      if (!error && data && data.length > 0) {
-        return { data: data as TimetableEntry[], isLocalFallback: false };
+      if (!error && Array.isArray(data)) {
+        const rows = data as TimetableEntry[];
+        if (!dayNumber) {
+          saveLocalTimetable(classId, rows);
+        }
+        return { data: rows, isLocalFallback: false };
       }
     } catch {
-      // Fallback to local default below
+      // Fallback to local cache below when offline
     }
   }
 
-  // Local fallback from verified timetable image
-  const defaults = getDefaultTimetableEntries(classId);
-  const filtered = dayNumber ? defaults.filter((d) => d.day_number === dayNumber) : defaults;
+  const local = getLocalTimetable(classId);
+  const filtered = dayNumber
+    ? local.filter((d) => Number(d.day_number) === Number(dayNumber))
+    : local;
 
-  const entries: TimetableEntry[] = filtered.map((item, idx) => ({
-    timetable_id: `local-${item.class_id}-${item.day_number}-${item.period_number}-${idx}`,
-    class_id: item.class_id,
-    day_number: item.day_number,
-    period_number: item.period_number,
-    subject: item.subject,
-    start_time: item.start_time,
-    end_time: item.end_time,
-  }));
-
-  return { data: entries, isLocalFallback: true };
+  return { data: filtered, isLocalFallback: true };
 }
 
 /**
- * Upsert or insert a single timetable period entry in Supabase
+ * Upsert or insert a single timetable period entry in Supabase & local cache
  */
 export async function saveTimetableEntry(entry: {
   timetable_id?: string;
@@ -77,16 +94,7 @@ export async function saveTimetableEntry(entry: {
   start_time: string;
   end_time: string;
 }): Promise<void> {
-  if (!isSupabaseConfigured()) {
-    throw new Error('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env.local');
-  }
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const sb = supabase as any;
-
-  // Format time properly if user entered HH:MM
   const formatTime = (t: string) => (t.length === 5 ? `${t}:00` : t);
-
   const payload = {
     class_id: entry.class_id,
     day_number: entry.day_number,
@@ -96,14 +104,19 @@ export async function saveTimetableEntry(entry: {
     end_time: formatTime(entry.end_time),
   };
 
-  if (entry.timetable_id && !entry.timetable_id.startsWith('local-')) {
-    const { error } = await sb
-      .from('timetable')
-      .update(payload)
-      .eq('timetable_id', entry.timetable_id);
-    if (error) throw new Error(error.message);
-  } else {
-    // Check if slot already exists
+  if (isSupabaseConfigured()) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const sb = supabase as any;
+
+    if (entry.timetable_id && !entry.timetable_id.startsWith('local-')) {
+      const { error } = await sb
+        .from('timetable')
+        .update(payload)
+        .eq('timetable_id', entry.timetable_id);
+      if (error) throw new Error(error.message);
+      return;
+    }
+
     const { data: existing } = await sb
       .from('timetable')
       .select('timetable_id')
@@ -122,48 +135,104 @@ export async function saveTimetableEntry(entry: {
       const { error } = await sb.from('timetable').insert(payload);
       if (error) throw new Error(error.message);
     }
-  }
-}
-
-/**
- * Delete a timetable entry from Supabase
- */
-export async function deleteTimetableEntry(timetableId: string): Promise<void> {
-  if (!isSupabaseConfigured()) {
-    throw new Error('Supabase is not configured');
-  }
-
-  if (timetableId.startsWith('local-')) {
     return;
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { error } = await (supabase as any)
-    .from('timetable')
-    .delete()
-    .eq('timetable_id', timetableId);
-
-  if (error) throw new Error(error.message);
+  // Offline local cache write
+  const existingLocal = getLocalTimetable(entry.class_id).filter(
+    (e) => !(e.day_number === entry.day_number && e.period_number === entry.period_number)
+  );
+  const localItem: TimetableEntry = {
+    timetable_id:
+      entry.timetable_id ||
+      `local-${entry.class_id}-${entry.day_number}-${entry.period_number}-${Date.now()}`,
+    ...payload,
+  };
+  saveLocalTimetable(entry.class_id, [...existingLocal, localItem]);
 }
 
 /**
- * Seed or reset the official timetable for the class in Supabase
+ * Delete a timetable entry from Supabase & local cache
  */
-export async function seedOfficialTimetable(classId: string): Promise<{ count: number }> {
-  if (!isSupabaseConfigured()) {
-    throw new Error('Supabase is not configured. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in .env.local');
+export async function deleteTimetableEntry(
+  timetableId: string,
+  classId?: string
+): Promise<void> {
+  if (isSupabaseConfigured() && !timetableId.startsWith('local-')) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (supabase as any)
+      .from('timetable')
+      .delete()
+      .eq('timetable_id', timetableId);
+
+    if (error) throw new Error(error.message);
   }
 
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const sb = supabase as any;
+  if (classId) {
+    const remaining = getLocalTimetable(classId).filter(
+      (e) => e.timetable_id !== timetableId
+    );
+    saveLocalTimetable(classId, remaining);
+  }
+}
 
-  // Clear existing entries for this class
-  await sb.from('timetable').delete().eq('class_id', classId);
+/**
+ * Clear all timetable entries for a class (useful to wipe legacy/draft schedules)
+ */
+export async function clearTimetable(classId: string): Promise<{ deletedCount: number }> {
+  const current = await fetchTimetable(classId);
+  const count = current.data.length;
 
-  const defaultEntries = getDefaultTimetableEntries(classId);
+  if (isSupabaseConfigured()) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const { error } = await (supabase as any)
+      .from('timetable')
+      .delete()
+      .eq('class_id', classId);
+    if (error) throw new Error(error.message);
+  }
 
-  const { error } = await sb.from('timetable').insert(defaultEntries);
-  if (error) throw new Error(error.message);
+  saveLocalTimetable(classId, []);
+  return { deletedCount: count };
+}
 
-  return { count: defaultEntries.length };
+/**
+ * Copy all configured timetable slots from one class to sibling class
+ */
+export async function copyTimetableToClass(
+  fromClassId: ClassId,
+  toClassId: ClassId
+): Promise<{ copiedCount: number }> {
+  const source = await fetchTimetable(fromClassId);
+  if (source.data.length === 0) {
+    return { copiedCount: 0 };
+  }
+
+  if (isSupabaseConfigured()) {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const sb = supabase as any;
+    const { error: delErr } = await sb.from('timetable').delete().eq('class_id', toClassId);
+    if (delErr) throw new Error(delErr.message);
+
+    const rows = source.data.map((item) => ({
+      class_id: toClassId,
+      day_number: item.day_number,
+      period_number: item.period_number,
+      subject: item.subject,
+      start_time: item.start_time,
+      end_time: item.end_time,
+    }));
+
+    const { error: insErr } = await sb.from('timetable').insert(rows);
+    if (insErr) throw new Error(insErr.message);
+  }
+
+  const copiedLocal: TimetableEntry[] = source.data.map((item, idx) => ({
+    ...item,
+    timetable_id: `local-${toClassId}-${item.day_number}-${item.period_number}-${idx}`,
+    class_id: toClassId,
+  }));
+  saveLocalTimetable(toClassId, copiedLocal);
+
+  return { copiedCount: source.data.length };
 }

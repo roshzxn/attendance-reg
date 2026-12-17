@@ -25,7 +25,13 @@ import {
   generateDateRangeMatrix,
   exportMonthlyMatrixExcel,
 } from '../../services/monthlyMatrixService';
-import { ACADEMIC_MONTHS, MULTI_MONTH_PRESETS, getMonthDateRange } from '../../services/monthlyAttendanceService';
+import { getMonthDateRange } from '../../services/monthlyAttendanceService';
+import {
+  getAcademicMonthsForSettings,
+  getDefaultMonthForSettings,
+  getMultiMonthPresetsForSettings,
+} from '../../services/semesterSettingsService';
+import { useApp } from '../../context/AppContext';
 import { Card, CardContent } from '../common/Card';
 import { Badge } from '../common/Badge';
 import { Button } from '../common/Button';
@@ -46,12 +52,24 @@ export const MonthlyPeriodRegisterGrid: React.FC<MonthlyPeriodRegisterGridProps>
   students,
   onSelectStudent,
 }) => {
+  const { semesterSettings } = useApp();
+  const academicMonths = useMemo(
+    () => getAcademicMonthsForSettings(semesterSettings),
+    [semesterSettings]
+  );
+  const multiMonthPresets = useMemo(
+    () => getMultiMonthPresetsForSettings(semesterSettings),
+    [semesterSettings]
+  );
+
   // Range Mode & Dates
   const [rangeMode, setRangeMode] = useState<RangeSelectionMode>('single_month');
-  const [selectedMonth, setSelectedMonth] = useState<string>('2026-08');
-  const [selectedPreset, setSelectedPreset] = useState<string>('6m-semester');
-  const [customStartDate, setCustomStartDate] = useState<string>('2026-08-01');
-  const [customEndDate, setCustomEndDate] = useState<string>('2026-12-31');
+  const [selectedMonth, setSelectedMonth] = useState<string>(() =>
+    getDefaultMonthForSettings(semesterSettings)
+  );
+  const [selectedPreset, setSelectedPreset] = useState<string>('active-semester');
+  const [customStartDate, setCustomStartDate] = useState<string>(semesterSettings.startDate);
+  const [customEndDate, setCustomEndDate] = useState<string>(semesterSettings.endDate);
 
   // Display Options
   const [onlyMarkedDates, setOnlyMarkedDates] = useState<boolean>(true);
@@ -83,7 +101,7 @@ export const MonthlyPeriodRegisterGrid: React.FC<MonthlyPeriodRegisterGridProps>
   const activeDateRange = useMemo(() => {
     if (rangeMode === 'single_month') {
       const { startDate, endDate } = getMonthDateRange(selectedMonth);
-      const monthObj = ACADEMIC_MONTHS.find((item) => item.value === selectedMonth);
+      const monthObj = academicMonths.find((item) => item.value === selectedMonth);
       return {
         startDate,
         endDate,
@@ -92,7 +110,7 @@ export const MonthlyPeriodRegisterGrid: React.FC<MonthlyPeriodRegisterGridProps>
     }
 
     if (rangeMode === 'multi_month') {
-      const preset = MULTI_MONTH_PRESETS.find((p) => p.id === selectedPreset) || MULTI_MONTH_PRESETS[0];
+      const preset = multiMonthPresets.find((p) => p.id === selectedPreset) || multiMonthPresets[0];
       return {
         startDate: preset.start,
         endDate: preset.end,
@@ -102,11 +120,11 @@ export const MonthlyPeriodRegisterGrid: React.FC<MonthlyPeriodRegisterGridProps>
 
     // Custom range
     return {
-      startDate: customStartDate || '2026-07-01',
-      endDate: customEndDate || '2026-12-31',
+      startDate: customStartDate || semesterSettings.startDate,
+      endDate: customEndDate || semesterSettings.endDate,
       label: `CUSTOM: ${customStartDate} TO ${customEndDate}`,
     };
-  }, [rangeMode, selectedMonth, selectedPreset, customStartDate, customEndDate]);
+  }, [rangeMode, selectedMonth, selectedPreset, customStartDate, customEndDate, academicMonths, multiMonthPresets, semesterSettings]);
 
   const loadMatrix = useCallback(async () => {
     setLoading(true);
@@ -259,7 +277,7 @@ export const MonthlyPeriodRegisterGrid: React.FC<MonthlyPeriodRegisterGridProps>
                   onChange={(e) => setSelectedMonth(e.target.value)}
                   className="bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:bg-white focus:ring-2 focus:ring-blue-500/20 cursor-pointer shadow-2xs"
                 >
-                  {ACADEMIC_MONTHS.map((m) => (
+                  {academicMonths.map((m) => (
                     <option key={m.value} value={m.value}>
                       {m.label}
                     </option>
@@ -274,7 +292,7 @@ export const MonthlyPeriodRegisterGrid: React.FC<MonthlyPeriodRegisterGridProps>
                 <span className="text-xs font-bold text-slate-700 uppercase tracking-wide mr-1">
                   Preset:
                 </span>
-                {MULTI_MONTH_PRESETS.map((preset) => (
+                {multiMonthPresets.map((preset) => (
                   <button
                     key={preset.id}
                     type="button"

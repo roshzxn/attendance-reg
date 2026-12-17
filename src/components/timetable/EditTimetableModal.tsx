@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
 import { X, Save, AlertCircle, Clock } from 'lucide-react';
 import { TimetableEntry } from '../../services/timetableService';
-import { DayNumber, PeriodNumber } from '../../types';
+import { ClassId, DayNumber, PeriodNumber } from '../../types';
 import { DAY_ORDERS, PERIOD_TIMINGS } from '../../data/timetable';
-import { SUBJECTS } from '../../data/subjects';
+import { useSubjects } from '../../hooks/useSubjects';
+import { useApp } from '../../context/AppContext';
 import { Button } from '../common/Button';
 import { Badge } from '../common/Badge';
 import { formatTime12h } from '../../lib/utils';
@@ -31,9 +32,12 @@ export const EditTimetableModal: React.FC<EditTimetableModalProps> = ({
   onSave,
   onClose,
 }) => {
+  const { semesterSettings } = useApp();
+  const { subjects } = useSubjects(classId as ClassId);
+
   const [dayNumber, setDayNumber] = useState<DayNumber>(entry?.day_number ?? defaultDayNumber);
   const [periodNumber, setPeriodNumber] = useState<PeriodNumber>(entry?.period_number ?? 1);
-  const [subject, setSubject] = useState<string>(entry?.subject ?? 'DM');
+  const [subject, setSubject] = useState<string>(entry?.subject ?? '');
 
   const defaultTiming = PERIOD_TIMINGS.find((p) => p.period === (entry?.period_number ?? 1));
   const [startTime, setStartTime] = useState<string>(
@@ -82,8 +86,6 @@ export const EditTimetableModal: React.FC<EditTimetableModalProps> = ({
     }
   };
 
-  const subjectOptions = Object.keys(SUBJECTS);
-
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
       <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg border border-slate-200 overflow-hidden">
@@ -97,13 +99,15 @@ export const EditTimetableModal: React.FC<EditTimetableModalProps> = ({
               <Badge variant={classId === 'CSE-25' ? 'info' : 'purple'} size="sm">
                 {classId}
               </Badge>
-              <span className="text-xs text-slate-500 font-medium">Room 245</span>
+              <span className="text-xs text-slate-500 font-medium">
+                {semesterSettings.classroom}
+              </span>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
+            className="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -154,7 +158,7 @@ export const EditTimetableModal: React.FC<EditTimetableModalProps> = ({
           {/* Subject Selection / Input */}
           <div>
             <label htmlFor="subject-input-modal" className="block text-xs font-bold text-slate-700 mb-1.5 uppercase tracking-wide">
-              Subject Code / Name *
+              Subject Short Code / Name *
             </label>
             <div className="space-y-2">
               <input
@@ -162,22 +166,36 @@ export const EditTimetableModal: React.FC<EditTimetableModalProps> = ({
                 type="text"
                 value={subject}
                 onChange={(e) => setSubject(e.target.value.toUpperCase())}
-                placeholder="e.g. DM, OS LAB, DAA"
+                placeholder="Type subject short code (e.g. CN, ML, LAB) or pick below"
                 className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm font-bold text-slate-900 uppercase focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
               />
-              <div className="flex flex-wrap gap-1.5 text-xs">
-                <span className="text-[11px] text-slate-400 self-center">Quick pick:</span>
-                {subjectOptions.slice(0, 8).map((subKey) => (
+              {subjects.length > 0 ? (
+                <div className="flex flex-wrap gap-1.5 text-xs">
+                  <span className="text-[11px] text-slate-400 self-center">Quick pick:</span>
+                  {subjects.map((subj) => (
+                    <button
+                      key={subj.subject_id}
+                      type="button"
+                      onClick={() => setSubject(subj.shortForm)}
+                      className="px-2 py-0.5 rounded bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 text-[11px] font-semibold border border-slate-200 transition-colors cursor-pointer"
+                      title={subj.name}
+                    >
+                      {subj.shortForm}
+                    </button>
+                  ))}
                   <button
-                    key={subKey}
                     type="button"
-                    onClick={() => setSubject(subKey)}
-                    className="px-2 py-0.5 rounded bg-slate-100 hover:bg-blue-50 hover:text-blue-700 text-slate-700 text-[11px] font-semibold border border-slate-200 transition-colors"
+                    onClick={() => setSubject('FREE')}
+                    className="px-2 py-0.5 rounded bg-slate-50 hover:bg-slate-200 text-slate-500 text-[11px] font-semibold border border-slate-200 transition-colors cursor-pointer"
                   >
-                    {subKey}
+                    FREE
                   </button>
-                ))}
-              </div>
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-500">
+                  Tip: Add your Semester IV subjects in the <strong>Subjects & Faculty Catalog</strong> panel above for 1-click quick picks, or type any subject code directly.
+                </p>
+              )}
             </div>
           </div>
 

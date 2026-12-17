@@ -191,6 +191,76 @@ export interface Database {
           created_at?: string;
         };
       };
+      subjects: {
+        Row: {
+          subject_id: string;
+          class_id: ClassId;
+          code: string;
+          short_form: string;
+          name: string;
+          hours_per_week: string;
+          faculty_name: string;
+          faculty_username: string | null;
+          faculty_password: string | null;
+          is_lab: boolean;
+          created_at: string;
+        };
+        Insert: {
+          subject_id?: string;
+          class_id: ClassId;
+          code?: string;
+          short_form: string;
+          name: string;
+          hours_per_week?: string;
+          faculty_name?: string;
+          faculty_username?: string | null;
+          faculty_password?: string | null;
+          is_lab?: boolean;
+          created_at?: string;
+        };
+        Update: {
+          subject_id?: string;
+          class_id?: ClassId;
+          code?: string;
+          short_form?: string;
+          name?: string;
+          hours_per_week?: string;
+          faculty_name?: string;
+          faculty_username?: string | null;
+          faculty_password?: string | null;
+          is_lab?: boolean;
+          created_at?: string;
+        };
+      };
+      semester_settings: {
+        Row: {
+          id: string;
+          semester_label: string;
+          short_label: string;
+          classroom: string;
+          start_date: string;
+          end_date: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          semester_label: string;
+          short_label: string;
+          classroom: string;
+          start_date: string;
+          end_date: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          semester_label?: string;
+          short_label?: string;
+          classroom?: string;
+          start_date?: string;
+          end_date?: string;
+          updated_at?: string;
+        };
+      };
     };
   };
 }

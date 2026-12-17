@@ -195,6 +195,7 @@ export const FloatingDayOrderBar: React.FC<FloatingDayOrderBarProps> = ({
               onClick={() => onDateChange(shiftDateString(selectedDate, -1))}
               className="p-1.5 rounded-xl border border-slate-200 hover:bg-slate-100 active:scale-95 text-slate-700 transition-all cursor-pointer shadow-2xs"
               title="Previous Day"
+              aria-label="Previous Day"
             >
               <ChevronLeft className="w-4 h-4" />
             </button>
@@ -219,6 +220,7 @@ export const FloatingDayOrderBar: React.FC<FloatingDayOrderBarProps> = ({
               onClick={() => onDateChange(shiftDateString(selectedDate, 1))}
               className="p-1.5 rounded-xl border border-slate-200 hover:bg-slate-100 active:scale-95 text-slate-700 transition-all cursor-pointer shadow-2xs"
               title="Next Day"
+              aria-label="Next Day"
             >
               <ChevronRight className="w-4 h-4" />
             </button>

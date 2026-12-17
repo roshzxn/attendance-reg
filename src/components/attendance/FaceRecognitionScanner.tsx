@@ -23,6 +23,8 @@ import { ClassId, PeriodNumber, Student, FaceRecognitionMatch, StudentFaceEnroll
 import { Button } from '../common/Button';
 import { Badge } from '../common/Badge';
 import { Card, CardContent } from '../common/Card';
+import { ConfirmDialog } from '../common/ConfirmDialog';
+import { useToast } from '../../context/ToastContext';
 import { cn, formatDate } from '../../lib/utils';
 import {
   getAvailableCameras,
@@ -57,6 +59,8 @@ export const FaceRecognitionScanner: React.FC<FaceRecognitionScannerProps> = ({
   onAttendanceUpdated,
   onDone: _onDone,
 }) => {
+  const toast = useToast();
+  const [confirmClearRecognized, setConfirmClearRecognized] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const activeStreamRef = useRef<MediaStream | null>(null);
   const scanIntervalRef = useRef<number | null>(null);
@@ -304,7 +308,7 @@ export const FaceRecognitionScanner: React.FC<FaceRecognitionScannerProps> = ({
   // Mark all un-recognized as Absent and recognized as Present in active periods
   const handleSaveAttendance = async () => {
     if (selectedPeriods.length === 0) {
-      alert('Please select at least one period before saving attendance.');
+      toast.warning('Please select at least one period before saving attendance.', 'No Period Selected');
       return;
     }
 
@@ -330,7 +334,7 @@ export const FaceRecognitionScanner: React.FC<FaceRecognitionScannerProps> = ({
       }
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : String(err);
-      alert(`Error saving attendance: ${msg}`);
+      toast.error(msg, 'Error Saving Attendance');
     } finally {
       setIsSaving(false);
     }
@@ -628,12 +632,7 @@ export const FaceRecognitionScanner: React.FC<FaceRecognitionScannerProps> = ({
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => {
-                      if (confirm('Clear all recognized students in this session?')) {
-                        setRecognizedMap(new Map());
-                        setLastMatch(null);
-                      }
-                    }}
+                    onClick={() => setConfirmClearRecognized(true)}
                     className="text-xs text-muted-foreground hover:text-destructive h-7 px-2"
                   >
                     Clear All
@@ -829,6 +828,21 @@ export const FaceRecognitionScanner: React.FC<FaceRecognitionScannerProps> = ({
           }}
         />
       )}
+
+      {/* Clear Session Confirmation */}
+      <ConfirmDialog
+        isOpen={confirmClearRecognized}
+        title="Clear Recognized Students"
+        message="Clear all recognized students in this live camera session?"
+        variant="warning"
+        confirmLabel="Clear Session"
+        onConfirm={() => {
+          setRecognizedMap(new Map());
+          setLastMatch(null);
+          setConfirmClearRecognized(false);
+        }}
+        onCancel={() => setConfirmClearRecognized(false)}
+      />
     </div>
   );
 };
