@@ -287,7 +287,7 @@ export const AttendancePage: React.FC<AttendancePageProps> = ({ initialView }) =
           </button>
         </div>
 
-        <span className="text-[11px] text-slate-400 font-mono hidden md:inline px-2">
+        <span className="text-[11px] text-slate-400 font-mono hidden lg:inline px-2 whitespace-nowrap shrink-0">
           {activeStudents.length} Active Students
         </span>
       </div>

@@ -473,11 +473,11 @@ export const StaggeredMenu: React.FC<StaggeredMenuProps> = ({
           >
             <span
               ref={plusHRef}
-              className="absolute left-1/2 top-1/2 w-full h-[2px] bg-current rounded-full -translate-x-1/2 -translate-y-1/2"
+              className="absolute top-1/2 left-0 -mt-[1px] w-full h-[2px] bg-current rounded-full"
             />
             <span
               ref={plusVRef}
-              className="absolute left-1/2 top-1/2 w-full h-[2px] bg-current rounded-full -translate-x-1/2 -translate-y-1/2"
+              className="absolute top-1/2 left-0 -mt-[1px] w-full h-[2px] bg-current rounded-full"
             />
           </span>
         </button>
@@ -527,7 +527,7 @@ export const StaggeredMenu: React.FC<StaggeredMenuProps> = ({
                       data-index={idx + 1}
                       onClick={closeMenu}
                       className={({ isActive }) =>
-                        `sm-panel-item relative font-black cursor-pointer leading-none tracking-tight uppercase inline-block no-underline pr-8 transition-colors duration-150 ${
+                        `sm-panel-item relative font-black cursor-pointer leading-tight tracking-tight uppercase inline-block no-underline pr-8 py-0.5 transition-colors duration-150 ${
                           isActive
                             ? 'text-blue-600'
                             : 'text-slate-900 hover:text-blue-600'

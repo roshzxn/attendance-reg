@@ -1,5 +1,5 @@
 import React from 'react';
-import { Outlet } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import { Navbar } from './Navbar';
 import { APP_CONFIG } from '../../lib/constants';
 import { useApp } from '../../context/AppContext';
@@ -15,6 +15,12 @@ interface AppLayoutProps {
 
 export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
   const { semesterSettings } = useApp();
+  const location = useLocation();
+  const isLoginPage = location.pathname.startsWith('/login');
+  const footerBrand =
+    isLoginPage && location.pathname !== '/login/cr'
+      ? 'SPIHER Attendance Portal'
+      : APP_CONFIG.appName;
 
   return (
     <div className="min-h-screen flex flex-col text-slate-900 overflow-x-clip">
@@ -34,7 +40,7 @@ export const AppLayout: React.FC<AppLayoutProps> = ({ children }) => {
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
             <span>
-              <strong>{APP_CONFIG.appName}</strong> — {APP_CONFIG.institution}
+              <strong>{footerBrand}</strong> — {APP_CONFIG.institution}
             </span>
           </div>
           <div className="flex items-center gap-3 text-slate-400 flex-wrap justify-center">

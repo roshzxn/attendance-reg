@@ -199,7 +199,7 @@ export const Navbar: React.FC = () => {
             onClick={() => handleSelectPreviewRole(opt.value)}
             className={cn(
               'rounded-lg font-bold transition-all cursor-pointer whitespace-nowrap',
-              compact ? 'px-2 py-1 text-[11px]' : 'flex-1 py-1.5 text-xs text-center',
+              compact ? 'px-1.5 py-1 text-[11px]' : 'flex-1 py-1.5 text-xs text-center',
               active
                 ? 'bg-indigo-600 text-white shadow-2xs font-black'
                 : 'text-indigo-900/75 hover:text-indigo-950 hover:bg-indigo-100/80'
@@ -220,7 +220,15 @@ export const Navbar: React.FC = () => {
           <CalendarCheck2 className="w-5 h-5" />
         </div>
         <div>
-          <div className="font-black text-base text-slate-900 tracking-tight">SPIHER CR Portal</div>
+          <div className="font-black text-base text-slate-900 tracking-tight">
+            {isAdminView
+              ? 'SPIHER Admin Portal'
+              : isFacultyView
+              ? 'SPIHER Faculty Portal'
+              : isStudentView
+              ? 'SPIHER Student Portal'
+              : 'SPIHER CR Portal'}
+          </div>
           <div className="text-xs text-slate-400 font-medium">
             {semesterSettings.classroom} • {semesterSettings.semesterLabel}
           </div>
@@ -295,8 +303,8 @@ export const Navbar: React.FC = () => {
          ════════════════════════════════════════════════════════════════════ */}
       <div className="sticky top-0 z-30">
         <header className="bg-white/95 backdrop-blur-md border-b border-slate-200">
-          <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
-            <div className="flex items-center justify-between h-16 gap-2 lg:gap-3">
+          <div className="max-w-[1440px] mx-auto px-3 sm:px-5 lg:px-6">
+            <div className="flex items-center justify-between h-16 gap-1.5 lg:gap-2">
 
               {/* Logo & Brand */}
               <div className="flex items-center gap-2.5 shrink-0">
@@ -324,7 +332,7 @@ export const Navbar: React.FC = () => {
                     <span
                       className={cn(
                         'text-[10px] text-slate-400 font-medium leading-none',
-                        realIsAdmin ? 'hidden sm:inline lg:hidden xl:inline' : 'hidden sm:inline'
+                        realIsAdmin ? 'hidden sm:inline lg:hidden 2xl:inline' : 'hidden sm:inline'
                       )}
                     >
                       {semesterSettings.classroom} • {semesterSettings.shortLabel}
@@ -335,7 +343,12 @@ export const Navbar: React.FC = () => {
 
               {/* ── Desktop Navigation Links (Strictly Role-Isolated) ── */}
               {isAuthenticated && !isLoginPage && (
-                <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 min-w-0">
+                <nav
+                  className={cn(
+                    'hidden items-center gap-0.5 min-w-0 overflow-x-auto no-scrollbar',
+                    isAdminView ? 'xl:flex' : 'lg:flex lg:gap-1'
+                  )}
+                >
                   {isStudentView ? (
                     <NavLink
                       to="/student-portal"
@@ -376,7 +389,7 @@ export const Navbar: React.FC = () => {
                         to="/attendance"
                         className={({ isActive }) =>
                           cn(
-                            'flex items-center gap-1 px-2 xl:px-2.5 py-1.5 rounded-xl text-[11px] xl:text-xs font-bold transition-all whitespace-nowrap',
+                            'flex items-center gap-1 px-1.5 2xl:px-2.5 py-1.5 rounded-xl text-[11px] 2xl:text-xs font-bold transition-all whitespace-nowrap shrink-0',
                             isActive &&
                               location.pathname === '/attendance' &&
                               !location.search.includes('tab=report')
@@ -393,7 +406,7 @@ export const Navbar: React.FC = () => {
                         to="/attendance-report"
                         className={({ isActive }) =>
                           cn(
-                            'flex items-center gap-1 px-2 xl:px-2.5 py-1.5 rounded-xl text-[11px] xl:text-xs font-bold transition-all whitespace-nowrap',
+                            'flex items-center gap-1 px-1.5 2xl:px-2.5 py-1.5 rounded-xl text-[11px] 2xl:text-xs font-bold transition-all whitespace-nowrap shrink-0',
                             isActive ||
                               location.pathname === '/attendance-report' ||
                               location.pathname === '/report' ||
@@ -411,7 +424,7 @@ export const Navbar: React.FC = () => {
                         to="/backlog-entry"
                         className={({ isActive }) =>
                           cn(
-                            'flex items-center gap-1 px-2 xl:px-2.5 py-1.5 rounded-xl text-[11px] xl:text-xs font-bold transition-all whitespace-nowrap',
+                            'flex items-center gap-1 px-1.5 2xl:px-2.5 py-1.5 rounded-xl text-[11px] 2xl:text-xs font-bold transition-all whitespace-nowrap shrink-0',
                             isActive || location.pathname === '/rapid-entry'
                               ? 'bg-blue-600 text-white shadow-xs font-black'
                               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -426,7 +439,7 @@ export const Navbar: React.FC = () => {
                         to="/students"
                         className={({ isActive }) =>
                           cn(
-                            'flex items-center gap-1 px-2 xl:px-2.5 py-1.5 rounded-xl text-[11px] xl:text-xs font-bold transition-all whitespace-nowrap',
+                            'flex items-center gap-1 px-1.5 2xl:px-2.5 py-1.5 rounded-xl text-[11px] 2xl:text-xs font-bold transition-all whitespace-nowrap shrink-0',
                             isActive
                               ? 'bg-blue-600 text-white shadow-xs font-black'
                               : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -444,7 +457,7 @@ export const Navbar: React.FC = () => {
                             to="/faculty-report"
                             className={({ isActive }) =>
                               cn(
-                                'flex items-center gap-1 px-2 xl:px-2.5 py-1.5 rounded-xl text-[11px] xl:text-xs font-bold transition-all whitespace-nowrap',
+                                'flex items-center gap-1 px-1.5 2xl:px-2.5 py-1.5 rounded-xl text-[11px] 2xl:text-xs font-bold transition-all whitespace-nowrap shrink-0',
                                 isActive || location.pathname === '/subject-report'
                                   ? 'bg-blue-600 text-white shadow-xs font-black'
                                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -459,7 +472,7 @@ export const Navbar: React.FC = () => {
                             to="/student-portal"
                             className={({ isActive }) =>
                               cn(
-                                'flex items-center gap-1 px-2 xl:px-2.5 py-1.5 rounded-xl text-[11px] xl:text-xs font-bold transition-all whitespace-nowrap',
+                                'flex items-center gap-1 px-1.5 2xl:px-2.5 py-1.5 rounded-xl text-[11px] 2xl:text-xs font-bold transition-all whitespace-nowrap shrink-0',
                                 isActive
                                   ? 'bg-indigo-600 text-white shadow-xs font-black'
                                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -474,7 +487,7 @@ export const Navbar: React.FC = () => {
                             to="/admin"
                             className={({ isActive }) =>
                               cn(
-                                'flex items-center gap-1 px-2 xl:px-2.5 py-1.5 rounded-xl text-[11px] xl:text-xs font-bold transition-all whitespace-nowrap',
+                                'flex items-center gap-1 px-1.5 2xl:px-2.5 py-1.5 rounded-xl text-[11px] 2xl:text-xs font-bold transition-all whitespace-nowrap shrink-0',
                                 isActive
                                   ? 'bg-blue-600 text-white shadow-xs font-black'
                                   : 'text-slate-600 hover:bg-slate-100 hover:text-slate-900'
@@ -492,7 +505,12 @@ export const Navbar: React.FC = () => {
               )}
 
               {/* ── Right Section (Desktop & Tablet) ── */}
-              <div className="hidden md:flex items-center gap-2 shrink-0 md:pr-24 lg:pr-0">
+              <div
+                className={cn(
+                  'hidden md:flex items-center gap-2 shrink-0 md:pr-24',
+                  isAdminView ? 'xl:pr-0' : 'lg:pr-0'
+                )}
+              >
                 {isLoginPage ? (
                   <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl text-xs font-bold text-slate-700">
                     <Shield className="w-4 h-4 text-blue-600" />
@@ -508,17 +526,17 @@ export const Navbar: React.FC = () => {
                     {/* Role Preview Selector ("View As") — only for real Admin */}
                     {isAuthenticated && realIsAdmin && (
                       <>
-                        {/* Segmented pills on xl+ */}
-                        <div className="hidden xl:flex items-center gap-1.5">
+                        {/* Segmented pills on wide desktop (1536px+) */}
+                        <div className="hidden 2xl:flex items-center gap-1.5">
                           <span className="text-[10px] font-extrabold uppercase tracking-wider text-indigo-700 flex items-center gap-1 shrink-0">
                             <Eye className="w-3 h-3" />
-                            <span className="hidden 2xl:inline">View As</span>
+                            <span>View As</span>
                           </span>
                           {renderPreviewSegmentedControl(true)}
                         </div>
 
-                        {/* Compact select on md..lg */}
-                        <div className="flex xl:hidden items-center gap-1 bg-indigo-50/90 border border-indigo-200/80 rounded-xl px-2 py-1">
+                        {/* Compact select on md..xl */}
+                        <div className="flex 2xl:hidden items-center gap-1 bg-indigo-50/90 border border-indigo-200/80 rounded-xl px-2 py-1">
                           <Eye className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
                           <select
                             aria-label="View As Role"
@@ -557,7 +575,7 @@ export const Navbar: React.FC = () => {
                           <div
                             className={cn(
                               'text-left truncate max-w-[110px]',
-                              realIsAdmin ? 'hidden xl:block' : 'block'
+                              realIsAdmin ? 'hidden 2xl:block' : 'block'
                             )}
                           >
                             <div className="text-xs font-bold text-slate-800 truncate leading-tight">
@@ -654,7 +672,7 @@ export const Navbar: React.FC = () => {
           Hidden when on login page, unauthenticated, or full desktop (lg+)
          ════════════════════════════════════════════════════════════════════ */}
       {isAuthenticated && !isLoginPage && (
-        <div className="lg:hidden">
+        <div className={isAdminView ? 'xl:hidden' : 'lg:hidden'}>
           <StaggeredMenu
             position="right"
             items={mobileMenuItems}

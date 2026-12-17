@@ -9,6 +9,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { ClassId, SubjectRecord } from '../types';
 import { AuthUser, LoginResult, UserRole } from '../types/auth';
 import { getFacultyByIdentifier } from '../data/faculty';
+import { MASTER_STUDENTS } from '../data/students';
 import { fetchAllSubjects } from './subjectService';
 
 const LEGACY_AUTH_STORAGE_KEY = 'smart_cr_auth_user';
@@ -247,6 +248,21 @@ async function loginWithExpectedRole(
           : null;
     } else if (cleanId.includes('@')) {
       emailToSignIn = cleanId;
+    } else if (expectedRole === 'student') {
+      const matchedStudent = MASTER_STUDENTS.find(
+        (s) => s.student_id.toLowerCase() === cleanId
+      );
+      if (matchedStudent?.email) {
+        emailToSignIn = matchedStudent.email.trim().toLowerCase();
+      }
+    } else if (expectedRole === 'cr') {
+      const crEmailMap: Record<string, string> = {
+        'cr.cse25': 'cr.cse25@spiher.ac.in',
+        'cse-25': 'cr.cse25@spiher.ac.in',
+        'cr.aids25': 'cr.aids25@spiher.ac.in',
+        'aids-25': 'cr.aids25@spiher.ac.in',
+      };
+      emailToSignIn = crEmailMap[cleanId] ?? null;
     }
 
     if (!emailToSignIn) {

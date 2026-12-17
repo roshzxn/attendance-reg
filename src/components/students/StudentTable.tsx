@@ -268,15 +268,15 @@ export const StudentTable: React.FC<StudentTableProps> = ({
                         {student.active ? 'Active' : 'Inactive'}
                       </Badge>
                     </td>
-                    <td className="px-4 py-3 text-xs text-slate-500 max-w-[200px] truncate font-mono">
+                    <td className="px-4 py-3 text-xs text-slate-500 max-w-[200px] font-mono">
                       {student.email ? (
                         <a
                           href={`mailto:${student.email}`}
-                          className="flex items-center gap-1 text-blue-600 hover:underline"
+                          className="flex items-center gap-1 text-blue-600 hover:underline min-w-0"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          <Mail className="w-3.5 h-3.5 text-slate-400" />
-                          {student.email}
+                          <Mail className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                          <span className="truncate">{student.email}</span>
                         </a>
                       ) : (
                         <span className="text-slate-300 italic text-[11px]">no email</span>
