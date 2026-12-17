@@ -1,15 +1,8 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { useToast } from '../context/ToastContext';
-import { Badge } from '../components/common/Badge';
+import { Badge, BadgeProps } from '../components/common/Badge';
 import { Button } from '../components/common/Button';
 import {
-  GraduationCap,
-  CheckSquare,
-  Shield,
-  BookOpen,
   Lock,
   Mail,
   ArrowRight,
@@ -18,390 +11,226 @@ import {
   EyeOff,
   ShieldCheck,
   School,
-  Sparkles,
 } from 'lucide-react';
-import { buildDynamicFacultyAccounts, FacultyAccount } from '../data/faculty';
-import { fetchAllSubjects } from '../services/subjectService';
 import { cn } from '../lib/utils';
 
-type LoginPortal = 'student' | 'cr' | 'faculty' | 'admin';
+export type LoginTheme = 'student' | 'cr' | 'faculty' | 'admin';
 
-export const LoginPage: React.FC = () => {
-  const [activePortal, setActivePortal] = useState<LoginPortal>('student');
-  const [identifier, setIdentifier] = useState('');
-  const [password, setPassword] = useState('');
+interface ThemeConfig {
+  iconGradient: string;
+  badgeVariant: NonNullable<BadgeProps['variant']>;
+  banner: string;
+  tag: string;
+  inputFocus: string;
+  submitBtn: string;
+  shieldIcon: string;
+}
 
-  const switchPortal = (portal: LoginPortal, defaultId = '') => {
-    if (portal === activePortal) return;
-    setActivePortal(portal);
-    setIdentifier(defaultId);
-    setPassword('');
-    setSelectedFacultySubject(null);
-    setErrorMsg(null);
-  };
+const THEME_CONFIG: Record<LoginTheme, ThemeConfig> = {
+  student: {
+    iconGradient: 'from-blue-700 via-indigo-600 to-blue-800 shadow-blue-500/25',
+    badgeVariant: 'info',
+    banner: 'bg-blue-50/70 border-blue-200 text-blue-950',
+    tag: 'bg-blue-200/70 text-blue-900',
+    inputFocus: 'focus:ring-blue-500/20 focus:border-blue-600',
+    submitBtn: 'bg-blue-600 hover:bg-blue-700 shadow-blue-500/20 focus:ring-blue-500',
+    shieldIcon: 'text-blue-600',
+  },
+  cr: {
+    iconGradient: 'from-emerald-600 via-teal-600 to-emerald-700 shadow-emerald-500/25',
+    badgeVariant: 'success',
+    banner: 'bg-emerald-50/70 border-emerald-200 text-emerald-950',
+    tag: 'bg-emerald-200/70 text-emerald-900',
+    inputFocus: 'focus:ring-emerald-500/20 focus:border-emerald-600',
+    submitBtn: 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-500/20 focus:ring-emerald-500',
+    shieldIcon: 'text-emerald-600',
+  },
+  faculty: {
+    iconGradient: 'from-amber-600 via-orange-500 to-amber-700 shadow-amber-500/25',
+    badgeVariant: 'warning',
+    banner: 'bg-amber-50/75 border-amber-200 text-amber-950',
+    tag: 'bg-amber-200/80 text-amber-900',
+    inputFocus: 'focus:ring-amber-500/20 focus:border-amber-600',
+    submitBtn: 'bg-amber-600 hover:bg-amber-700 shadow-amber-500/20 focus:ring-amber-500',
+    shieldIcon: 'text-amber-600',
+  },
+  admin: {
+    iconGradient: 'from-slate-800 via-purple-700 to-slate-900 shadow-purple-500/25',
+    badgeVariant: 'purple',
+    banner: 'bg-purple-50/70 border-purple-200 text-purple-950',
+    tag: 'bg-purple-200/70 text-purple-900',
+    inputFocus: 'focus:ring-purple-500/20 focus:border-purple-600',
+    submitBtn: 'bg-purple-700 hover:bg-purple-800 shadow-purple-500/20 focus:ring-purple-500',
+    shieldIcon: 'text-purple-600',
+  },
+};
+
+export interface RoleLoginCardProps {
+  theme: LoginTheme;
+  portalTitle: string;
+  badgeText: string;
+  heading: string;
+  description: string;
+  headerTag?: string;
+  identifierLabel: string;
+  identifierPlaceholder: string;
+  identifierValue: string;
+  onIdentifierChange: (value: string) => void;
+  passwordValue: string;
+  onPasswordChange: (value: string) => void;
+  submitLabel: string;
+  loading?: boolean;
+  errorMsg?: string | null;
+  onSubmit: (e: React.FormEvent) => void;
+  icon?: React.ReactNode;
+  identifierIcon?: React.ReactNode;
+  bannerExtra?: React.ReactNode;
+  footerLabel?: string;
+}
+
+/**
+ * Shared role-isolated login card.
+ * Each role renders its own dedicated page with no cross-role links or switchers.
+ */
+export const RoleLoginCard: React.FC<RoleLoginCardProps> = ({
+  theme,
+  portalTitle,
+  badgeText,
+  heading,
+  description,
+  headerTag,
+  identifierLabel,
+  identifierPlaceholder,
+  identifierValue,
+  onIdentifierChange,
+  passwordValue,
+  onPasswordChange,
+  submitLabel,
+  loading = false,
+  errorMsg,
+  onSubmit,
+  icon,
+  identifierIcon,
+  bannerExtra,
+  footerLabel = 'Secure Role-Based Auth',
+}) => {
   const [showPassword, setShowPassword] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [selectedFacultySubject, setSelectedFacultySubject] = useState<string | null>(null);
-  const [facultyAccounts, setFacultyAccounts] = useState<FacultyAccount[]>([]);
-
-  const { loginAsStudent, loginAsCR, loginAsFaculty, loginAsAdmin } = useAuth();
   const { semesterSettings } = useApp();
-  const toast = useToast();
-  const navigate = useNavigate();
-  const location = useLocation();
-
-  useEffect(() => {
-    fetchAllSubjects()
-      .then((subs) => {
-        setFacultyAccounts(buildDynamicFacultyAccounts(subs));
-      })
-      .catch(() => {
-        setFacultyAccounts(buildDynamicFacultyAccounts([]));
-      });
-  }, []);
-
-  const fromPath = (location.state as any)?.from?.pathname;
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    setErrorMsg(null);
-
-    const cleanId = identifier.trim();
-    const cleanPass = password.trim();
-
-    if (!cleanId) {
-      setErrorMsg('Please enter your identifier or subject code.');
-      setLoading(false);
-      return;
-    }
-    if (!cleanPass) {
-      setErrorMsg('Please enter your account password.');
-      setLoading(false);
-      return;
-    }
-
-    try {
-      if (activePortal === 'student') {
-        const res = await loginAsStudent(cleanId, cleanPass);
-        if (res.success && res.user) {
-          toast.success(`Welcome back, ${res.user.name}!`, 'Student Login Successful');
-          navigate(fromPath || '/student-portal');
-        } else {
-          setErrorMsg(res.error || 'Student login failed. Please verify your Roll Number or Email.');
-        }
-      } else if (activePortal === 'cr') {
-        const res = await loginAsCR(cleanId, cleanPass);
-        if (res.success && res.user) {
-          toast.success('Welcome, Class Representative!', 'CR Login Successful');
-          navigate(fromPath || '/attendance');
-        } else {
-          setErrorMsg(res.error || 'CR login failed. Please check your credentials.');
-        }
-      } else if (activePortal === 'faculty') {
-        const res = await loginAsFaculty(cleanId, cleanPass);
-        if (res.success && res.user) {
-          const targetSubj =
-            res.user.defaultSubject ||
-            (res.user.assignedSubjects && res.user.assignedSubjects[0]) ||
-            '';
-          toast.success(
-            targetSubj
-              ? `Welcome, ${res.user.name}! Routing to ${targetSubj} register…`
-              : `Welcome, ${res.user.name}!`,
-            'Faculty Login Verified'
-          );
-          navigate(
-            targetSubj
-              ? `/faculty-report?subject=${encodeURIComponent(targetSubj)}`
-              : '/faculty-report'
-          );
-        } else {
-          setErrorMsg(res.error || 'Faculty login failed. Please check your subject code or password.');
-        }
-      } else {
-        const res = await loginAsAdmin(cleanId, cleanPass);
-        if (res.success && res.user) {
-          toast.success('Welcome, Administrator!', 'Admin Login Successful');
-          navigate(fromPath || '/admin');
-        } else {
-          setErrorMsg(res.error || 'Administrator login failed. Please check your credentials.');
-        }
-      }
-    } catch (err) {
-      setErrorMsg(String(err));
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleSelectQuickSubject = (fac: FacultyAccount) => {
-    setSelectedFacultySubject(fac.defaultSubject);
-    setIdentifier(fac.username);
-    setPassword('');
-    setErrorMsg(null);
-  };
-
-  const subjectFacultyChips = facultyAccounts.filter((f) => f.id !== 'faculty_general');
+  const styles = THEME_CONFIG[theme];
 
   return (
-    <div className="min-h-[80vh] flex items-center justify-center py-6 px-3 sm:px-6">
-      <div className="max-w-md w-full bg-white/90 backdrop-blur-md rounded-3xl shadow-xl border border-slate-200/90 overflow-hidden p-6 sm:p-8 space-y-6">
-        
+    <div className="min-h-[78vh] flex items-center justify-center py-6 px-3 sm:px-6">
+      <div className="max-w-md w-full bg-white/95 backdrop-blur-md rounded-3xl shadow-xl border border-slate-200/90 overflow-hidden p-5 sm:p-8 space-y-6">
         {/* College Brand Header */}
-        <div className="text-center space-y-2">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-blue-700 via-indigo-600 to-blue-800 flex items-center justify-center text-white shadow-xl shadow-blue-500/25 mx-auto">
-            <School className="w-7 h-7" />
+        <div className="text-center space-y-2.5">
+          <div
+            className={cn(
+              'w-14 h-14 rounded-2xl bg-gradient-to-tr flex items-center justify-center text-white shadow-xl mx-auto',
+              styles.iconGradient
+            )}
+          >
+            {icon || <School className="w-7 h-7" />}
           </div>
-          <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-            SPIHER Attendance Portal
-          </h1>
-          <p className="text-xs text-slate-500 font-medium">
-            St. Peter's Institute of Higher Education and Research • {semesterSettings.classroom}
-          </p>
-        </div>
-
-        {/* Role Switcher Pill Bar */}
-        <div>
-          <div className="flex items-center justify-between mb-2">
-            <label className="text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
-              Select User Role:
-            </label>
-            <Badge
-              variant={
-                activePortal === 'student'
-                  ? 'info'
-                  : activePortal === 'cr'
-                  ? 'success'
-                  : activePortal === 'faculty'
-                  ? 'warning'
-                  : 'purple'
-              }
-              size="sm"
-              className="font-bold"
-            >
-              {activePortal === 'student'
-                ? 'Student Portal'
-                : activePortal === 'cr'
-                ? 'Class Representative'
-                : activePortal === 'faculty'
-                ? 'Subject Faculty'
-                : 'Administrator'}
+          <div className="flex items-center justify-center">
+            <Badge variant={styles.badgeVariant} size="sm" className="font-bold">
+              {badgeText}
             </Badge>
           </div>
-
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 p-1.5 bg-slate-100 rounded-2xl">
-            {/* 1. Student */}
-            <button
-              type="button"
-              onClick={() => switchPortal('student')}
-              className={cn(
-                'py-2.5 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 select-none cursor-pointer',
-                activePortal === 'student'
-                  ? 'bg-white text-blue-700 shadow-xs font-black ring-1 ring-blue-500/20'
-                  : 'text-slate-600 hover:text-slate-900'
-              )}
-            >
-              <GraduationCap className="w-4 h-4" />
-              <span>Student</span>
-            </button>
-
-            {/* 2. CR */}
-            <button
-              type="button"
-              onClick={() => switchPortal('cr')}
-              className={cn(
-                'py-2.5 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 select-none cursor-pointer',
-                activePortal === 'cr'
-                  ? 'bg-white text-emerald-700 shadow-xs font-black ring-1 ring-emerald-500/20'
-                  : 'text-slate-600 hover:text-slate-900'
-              )}
-            >
-              <CheckSquare className="w-4 h-4" />
-              <span>CR Daily</span>
-            </button>
-
-            {/* 3. Faculty */}
-            <button
-              type="button"
-              onClick={() => switchPortal('faculty', subjectFacultyChips[0]?.username || 'faculty')}
-              className={cn(
-                'py-2.5 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 select-none cursor-pointer',
-                activePortal === 'faculty'
-                  ? 'bg-white text-amber-700 shadow-xs font-black ring-1 ring-amber-500/20'
-                  : 'text-slate-600 hover:text-slate-900'
-              )}
-            >
-              <BookOpen className="w-4 h-4" />
-              <span>Faculty</span>
-            </button>
-
-            {/* 4. Admin */}
-            <button
-              type="button"
-              onClick={() => switchPortal('admin')}
-              className={cn(
-                'py-2.5 px-2 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 select-none cursor-pointer',
-                activePortal === 'admin'
-                  ? 'bg-white text-purple-700 shadow-xs font-black ring-1 ring-purple-500/20'
-                  : 'text-slate-600 hover:text-slate-900'
-              )}
-            >
-              <Shield className="w-4 h-4" />
-              <span>Admin</span>
-            </button>
-          </div>
+          <h1 className="text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
+            {portalTitle}
+          </h1>
+          <p className="text-xs text-slate-500 font-medium">
+            St. Peter&apos;s Institute of Higher Education and Research • {semesterSettings.classroom}
+          </p>
         </div>
 
         {/* Portal Context Description Banner */}
-        <div
-          className={cn(
-            'p-3.5 rounded-2xl border transition-colors space-y-2',
-            activePortal === 'student' && 'bg-blue-50/60 border-blue-200 text-blue-950',
-            activePortal === 'cr' && 'bg-emerald-50/60 border-emerald-200 text-emerald-950',
-            activePortal === 'faculty' && 'bg-amber-50/70 border-amber-200 text-amber-950',
-            activePortal === 'admin' && 'bg-purple-50/60 border-purple-200 text-purple-950'
-          )}
-        >
-          <div className="flex items-center justify-between">
-            <h3 className="font-black text-xs sm:text-sm">
-              {activePortal === 'student' && 'Student Sign In'}
-              {activePortal === 'cr' && 'Class Representative (CR) Sign In'}
-              {activePortal === 'faculty' && 'Subject Faculty In-Charge Sign In'}
-              {activePortal === 'admin' && 'Administrator Sign In'}
-            </h3>
-            {activePortal === 'faculty' && (
-              <span className="text-[10px] bg-amber-200/80 text-amber-900 font-extrabold px-2 py-0.5 rounded-md">
-                Subject-Direct Access
+        <div className={cn('p-3.5 rounded-2xl border transition-colors space-y-2.5', styles.banner)}>
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-black text-xs sm:text-sm">{heading}</h2>
+            {headerTag && (
+              <span className={cn('text-[10px] font-extrabold px-2 py-0.5 rounded-md shrink-0', styles.tag)}>
+                {headerTag}
               </span>
             )}
           </div>
-          
-          <p className="text-[11px] text-slate-600 leading-relaxed">
-            {activePortal === 'student' &&
-              'Enter your registered Roll Number (e.g. SPC25CSU001) or college Email ID to view your attendance records.'}
-            {activePortal === 'cr' &&
-              'Enter your CR email or username to take period attendance and share WhatsApp reports.'}
-            {activePortal === 'faculty' &&
-              'Select your subject below or enter your subject code / faculty email. You will land directly on your subject register.'}
-            {activePortal === 'admin' &&
-              'Enter administrator credentials to manage rosters, timetables, and system settings.'}
-          </p>
 
-          {/* Quick Subject Select Chips for Faculty */}
-          {activePortal === 'faculty' && (
-            <div className="pt-2 border-t border-amber-200/70 space-y-1.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-extrabold uppercase tracking-wide text-amber-900 flex items-center gap-1">
-                  <Sparkles className="w-3 h-3 text-amber-600" />
-                  <span>Tap Your Subject:</span>
-                </span>
-                <span className="text-[10px] text-amber-700 font-medium">Auto-fills login ID</span>
-              </div>
-              {subjectFacultyChips.length > 0 ? (
-                <div className="grid grid-cols-4 gap-1.5">
-                  {subjectFacultyChips.map((fac) => {
-                    const isSelected =
-                      selectedFacultySubject === fac.defaultSubject ||
-                      identifier.toLowerCase() === fac.username.toLowerCase();
-                    return (
-                      <button
-                        key={fac.id}
-                        type="button"
-                        onClick={() => handleSelectQuickSubject(fac)}
-                        className={cn(
-                          'px-2 py-1.5 rounded-xl text-[11px] font-extrabold transition-all border text-center truncate cursor-pointer',
-                          isSelected
-                            ? 'bg-amber-600 text-white border-amber-700 shadow-2xs scale-102'
-                            : 'bg-white text-slate-700 border-amber-200/90 hover:bg-amber-100/60'
-                        )}
-                        title={`${fac.name} — ${fac.assignedSubjects.join(', ')}`}
-                      >
-                        {fac.defaultSubject}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <p className="text-[11px] text-amber-800 bg-white/70 border border-amber-200 rounded-xl px-2.5 py-2">
-                  No {semesterSettings.shortLabel} subjects configured yet. Sign in with{' '}
-                  <code className="font-mono font-bold">faculty</code> (Class Advisor) or add subjects in Admin → Subjects & Timetable.
-                </p>
-              )}
-            </div>
-          )}
+          <p className="text-[11px] text-slate-600 leading-relaxed">{description}</p>
+
+          {bannerExtra}
         </div>
 
         {/* Error Alert Message */}
         {errorMsg && (
-          <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-xs text-rose-800 flex items-start gap-2.5 shadow-2xs animate-in fade-in">
+          <div
+            role="alert"
+            className="p-3.5 bg-rose-50 border border-rose-200 rounded-2xl text-xs text-rose-800 flex items-start gap-2.5 shadow-2xs"
+          >
             <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
             <span className="font-semibold">{errorMsg}</span>
           </div>
         )}
 
         {/* Login Form */}
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {/* Identifier Input */}
+        <form onSubmit={onSubmit} className="space-y-4">
           <div className="space-y-1.5">
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide">
-              {activePortal === 'student'
-                ? 'Roll Number or College Email'
-                : activePortal === 'faculty'
-                ? 'Subject Code or Faculty Email'
-                : 'Email Address or Username'}
+            <label
+              htmlFor="login-identifier"
+              className="block text-xs font-bold text-slate-700 uppercase tracking-wide"
+            >
+              {identifierLabel}
             </label>
             <div className="relative">
-              {activePortal === 'faculty' ? (
-                <BookOpen className="w-4 h-4 text-amber-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              ) : (
-                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              )}
+              <span className="absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none">
+                {identifierIcon || <Mail className="w-4 h-4 text-slate-400" />}
+              </span>
               <input
+                id="login-identifier"
                 type="text"
                 required
                 autoFocus
-                placeholder={
-                  activePortal === 'student'
-                    ? 'e.g. SPC25CSU001 or email'
-                    : activePortal === 'cr'
-                    ? 'e.g. cr.cse25@spiher.ac.in'
-                    : activePortal === 'faculty'
-                    ? 'e.g. faculty or configured subject code'
-                    : 'e.g. admin@spiher.ac.in'
-                }
-                value={identifier}
-                onChange={(e) => setIdentifier(e.target.value)}
-                className="w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-300 rounded-2xl text-xs sm:text-sm font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all shadow-2xs"
+                autoComplete="username"
+                placeholder={identifierPlaceholder}
+                value={identifierValue}
+                onChange={(e) => onIdentifierChange(e.target.value)}
+                className={cn(
+                  'w-full pl-10 pr-4 py-3 bg-slate-50 border border-slate-300 rounded-2xl text-xs sm:text-sm font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-2 transition-all shadow-2xs',
+                  styles.inputFocus
+                )}
               />
             </div>
           </div>
 
-          {/* Password Input with Show/Hide Toggle */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wide">
+              <label
+                htmlFor="login-password"
+                className="block text-xs font-bold text-slate-700 uppercase tracking-wide"
+              >
                 Password
               </label>
-              <span className="text-[10px] text-slate-400 font-medium">
-                256-bit Secure
-              </span>
+              <span className="text-[10px] text-slate-400 font-medium">256-bit Secure</span>
             </div>
             <div className="relative">
-              <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
+                id="login-password"
                 type={showPassword ? 'text' : 'password'}
                 required
+                autoComplete="current-password"
                 placeholder="Enter password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="w-full pl-10 pr-11 py-3 bg-slate-50 border border-slate-300 rounded-2xl text-xs sm:text-sm font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-600 transition-all font-mono shadow-2xs"
+                value={passwordValue}
+                onChange={(e) => onPasswordChange(e.target.value)}
+                className={cn(
+                  'w-full pl-10 pr-11 py-3 bg-slate-50 border border-slate-300 rounded-2xl text-xs sm:text-sm font-medium text-slate-900 focus:bg-white focus:outline-none focus:ring-2 transition-all font-mono shadow-2xs',
+                  styles.inputFocus
+                )}
               />
               <button
                 type="button"
-                onClick={() => setShowPassword(!showPassword)}
+                onClick={() => setShowPassword((prev) => !prev)}
                 className="absolute right-3.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 transition-colors p-1 cursor-pointer"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
                 title={showPassword ? 'Hide password' : 'Show password'}
               >
                 {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
@@ -409,7 +238,6 @@ export const LoginPage: React.FC = () => {
             </div>
           </div>
 
-          {/* Submit Button */}
           <Button
             variant="primary"
             size="lg"
@@ -417,37 +245,28 @@ export const LoginPage: React.FC = () => {
             isLoading={loading}
             className={cn(
               'w-full font-black text-xs sm:text-sm py-3.5 rounded-2xl gap-2 text-white shadow-md transition-all active:scale-98 cursor-pointer mt-2',
-              activePortal === 'student' && 'bg-blue-600 hover:bg-blue-700 shadow-blue-500/20',
-              activePortal === 'cr' && 'bg-emerald-600 hover:bg-emerald-700 shadow-emerald-500/20',
-              activePortal === 'faculty' && 'bg-amber-600 hover:bg-amber-700 shadow-amber-500/20',
-              activePortal === 'admin' && 'bg-purple-600 hover:bg-purple-700 shadow-purple-500/20'
+              styles.submitBtn
             )}
           >
-            <span>
-              {activePortal === 'student' && 'Sign In to Student Portal'}
-              {activePortal === 'cr' && 'Sign In as Class Representative'}
-              {activePortal === 'faculty' && 'Sign In to Faculty Subject Portal'}
-              {activePortal === 'admin' && 'Sign In as Administrator'}
-            </span>
+            <span>{submitLabel}</span>
             <ArrowRight className="w-4 h-4" />
           </Button>
         </form>
 
         {/* Security & Class Info Footer */}
-        <div className="pt-4 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-400">
+        <div className="pt-4 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px] text-slate-400">
           <div className="flex items-center gap-1 text-slate-500 font-medium">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-            <span>Secure Role-Based Auth</span>
+            <ShieldCheck className={cn('w-3.5 h-3.5 shrink-0', styles.shieldIcon)} />
+            <span>{footerLabel}</span>
           </div>
 
           <span className="font-mono text-slate-400">
             {semesterSettings.classroom} • {semesterSettings.shortLabel}
           </span>
         </div>
-
       </div>
     </div>
   );
 };
 
-export default LoginPage;
+export default RoleLoginCard;
